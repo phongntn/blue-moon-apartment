@@ -80,3 +80,4 @@ npm run dev
 | [`prisma/schema.prisma`](prisma/schema.prisma) | Prisma schema |
 | [`database/`](database/) | SQL, migration, seed và Docker Compose cho PostgreSQL local |
 | [`contracts/openapi.yaml`](contracts/openapi.yaml) | Đường dẫn, request và response của API |
+| [`docs/`](docs/README.md) | Kiến trúc backend, hướng dẫn tích hợp API, database và các ca kiểm tra |

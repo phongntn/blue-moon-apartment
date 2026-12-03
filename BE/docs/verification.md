@@ -1,0 +1,40 @@
+# Kiểm tra backend
+
+Dùng trang này để kiểm tra một thay đổi về xác thực, căn hộ hoặc Docker trước khi bàn giao. Luồng gán và chuyển chủ sẽ ghi dữ liệu, nên trước tiên hãy tạo một stack riêng từ dữ liệu mẫu.
+
+## Chuẩn bị môi trường thử
+
+Chạy từ `BE/`. Ví dụ dùng project Compose `blue-moon-verify` với cổng API `13000` và cổng database `55433`. Chọn tên project mới hoặc bắt đầu với volume thử trống để có đúng dữ liệu ban đầu.
+
+```bash
+BLUE_MOON_API_PORT=13000 BLUE_MOON_DB_PORT=55433 \
+  docker compose -p blue-moon-verify -f database/local-db/compose.yaml --profile app up --build -d --wait
+
+curl -fsS http://127.0.0.1:13000/health
+```
+
+Health check cần trả `{"status":"ok","database":"connected"}`. Đặt biến `baseUrl` trong Postman thành `http://127.0.0.1:13000/api/v1` và lấy mật khẩu từ [tài liệu seed](../database/local-db/README.md#dữ-liệu-mẫu). Lưu riêng token của `admin`, `hung` và `lan` để kiểm tra quyền trước và sau khi ghi dữ liệu.
+
+## Ca kiểm tra theo thứ tự
+
+| Ca | Kiểm tra | Kết quả mong đợi |
+| --- | --- | --- |
+| 1 | Login `admin`, `hung`, `lan`. Gọi `/me` bằng token Hùng. | `200`. Hồ sơ và role của `/me` khớp dữ liệu đăng nhập. |
+| 2 | Login với mật khẩu sai hoặc tài khoản `locked`; gọi `/me` với **No Auth**. | Login trả `401 INVALID_CREDENTIALS`; `/me` trả `401 UNAUTHORIZED`. |
+| 3 | Dùng ba token gọi `GET /apartments`. | Admin thấy A101, A102, A103; Hùng thấy A101, A102; Lan nhận danh sách rỗng. Lưu `data[].id` của A101 và A103 từ response của admin. |
+| 4 | Lấy chi tiết A101 bằng admin và Hùng. Dùng token Hùng để đọc A103. | Admin thấy `currentOwnership` của A101. Hùng xem được A101 với response bỏ trường này; đọc A103 trả `404`. Lưu `currentOwnership.assignmentId` của A101. |
+| 5 | Gán A103 cho Lan bằng admin. Gửi lại cùng request; thử gửi bằng token Hùng. | Lần đầu `201`, lặp lại `409 APARTMENT_ALREADY_ASSIGNED`, token Hùng `403 FORBIDDEN`. |
+| 6 | Dùng admin chuyển A101 từ Hùng sang Lan với `expectedAssignmentId` đã lưu. Gửi lại request dùng ID cũ. | Chuyển chủ trả `201`; `previousAssignmentId` khớp ID cũ. Gửi lại trả `409 OWNERSHIP_CHANGED`. |
+| 7 | Dùng lại token từ ca 1 để xem danh sách và chi tiết A101. | Hùng chỉ thấy A102 và đọc A101 trả `404`. Lan thấy A101, A103 và đọc A101 trả `200`. Admin thấy Lan trong `currentOwnership` của A101. |
+
+Lấy ID tài khoản Lan từ `data.user.id` lúc đăng nhập. Xem [payload gán và chuyển chủ](api-guide.md#gán-và-chuyển-chủ-từ-desktop) để nhập đúng kiểu dữ liệu.
+
+Khi sửa TypeScript, chạy `npm run typecheck` sau khi cài dependencies và tạo Prisma Client theo [README của BE](../README.md#chạy-backend-trực-tiếp-khi-sửa-mã). Khi sửa API, ghi lại các ca đã chạy, phiên bản hoặc commit, lỗi thực tế và kết quả mong đợi.
+
+## Dọn môi trường thử
+
+Lệnh sau xóa cả volume của project **`blue-moon-verify`**, nên chỉ dùng để bỏ dữ liệu thử đã tạo ở đầu trang.
+
+```bash
+docker compose -p blue-moon-verify -f database/local-db/compose.yaml --profile app down --volumes
+```
