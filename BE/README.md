@@ -1,45 +1,82 @@
 # Blue Moon Backend
 
-Backend quản lý chung cư Blue Moon. Thư mục `BE/` là thư mục gốc của dự án Node.js. Mã Flutter nằm trong `FE/` ở cấp repository.
+API quản lý chung cư Blue Moon dùng Express, TypeScript, Prisma và PostgreSQL. Mở `BE/` để làm việc với backend.
 
-| Thư mục | Nội dung |
-| --- | --- |
-| `database/` | Schema, migration, seed và cấu hình PostgreSQL local |
-| `src/` | Mã Express, gồm routes, controllers, services và repositories |
-| `prisma/` | Prisma schema để tạo Prisma Client |
-| `contracts/` | Đặc tả API giữa backend và frontend |
-| `docs/` | Hướng dẫn và quyết định kỹ thuật của nhóm |
+## Chạy nhanh bằng Docker
 
-Sau khi clone repo, mở Docker rồi chạy từ thư mục gốc của repository. Image backend chuẩn bị Node.js 24, các gói npm và Prisma Client.
+Cách này chỉ cần Docker đang chạy và lệnh `docker compose` hoạt động. Image đã chuẩn bị Node.js 24, các gói npm và Prisma Client. Từ thư mục gốc `blue-moon-apartment`, chạy hai lệnh sau.
 
 ```bash
 cd BE
 docker compose -f database/local-db/compose.yaml --profile app up --build -d --wait
 ```
 
-- Kiểm tra hệ thống tại `http://127.0.0.1:3000/health`. Giá trị `database: "connected"` xác nhận backend truy vấn được PostgreSQL.
-- Base URL cho Postman và Flutter desktop chạy cùng máy là `http://127.0.0.1:3000/api/v1`.
-- PostgreSQL tạo schema và nạp dữ liệu mẫu khi volume còn trống. Xem [tài khoản demo và cấu hình cổng](database/local-db/README.md).
-- Backend mặc định sinh khóa JWT khi khởi động. Đăng nhập lại sau khi container khởi động lại, hoặc đặt `AUTH_JWT_SECRET` trong `database/local-db/.env` để giữ khóa ổn định.
-- Khi cổng `3000` đã được sử dụng, dừng backend đang chạy trên máy hoặc đổi `BLUE_MOON_API_PORT` trong `database/local-db/.env` và cập nhật Base URL.
-
-Dừng cả hai service và giữ dữ liệu bằng lệnh sau:
+Khi hai dịch vụ báo `Healthy`, kiểm tra kết nối giữa API và PostgreSQL. Các lệnh còn lại trong tài liệu chạy từ `BE/`.
 
 ```bash
+curl -fsS http://127.0.0.1:3000/health
+```
+
+Phản hồi mong đợi là `{"status":"ok","database":"connected"}`. API nghiệp vụ dùng base URL `http://127.0.0.1:3000/api/v1`. PostgreSQL local nghe tại `127.0.0.1:55432`.
+
+## Gọi API đầu tiên
+
+Trong Postman, gửi `POST http://127.0.0.1:3000/api/v1/auth/login`. Chọn **Body → raw → JSON** và nhập tài khoản mẫu.
+
+```json
+{
+  "username": "admin",
+  "password": "BlueMoonLocal!2026"
+}
+```
+
+Đăng nhập thành công trả `200 OK`. Lấy `data.accessToken` và dán vào **Authorization → Bearer Token** khi gửi `GET http://127.0.0.1:3000/api/v1/apartments`. `admin` thấy toàn bộ căn hộ. Với tài khoản chủ nhà `hung` và cùng mật khẩu mẫu, danh sách chỉ gồm các căn đang được gán cho Hùng.
+
+PostgreSQL nạp tài khoản và dữ liệu mẫu khi volume còn trống. Nếu container backend khởi động lại với khóa JWT tự sinh, hãy đăng nhập lại để lấy token mới. Xem [tài khoản mẫu](database/local-db/README.md#dữ-liệu-mẫu) và [đặc tả API](contracts/openapi.yaml) để thử thêm.
+
+## Xem log và dừng dịch vụ
+
+```bash
+docker compose -f database/local-db/compose.yaml --profile app ps
+docker compose -f database/local-db/compose.yaml --profile app logs --tail=100 db backend
 docker compose -f database/local-db/compose.yaml --profile app down
 ```
 
-Nếu muốn chạy Express trực tiếp bằng Node.js 24, ở trong `BE/`, bật PostgreSQL rồi cài gói npm:
+Lệnh `down` dừng container và giữ volume PostgreSQL.
+
+Nếu cổng `3000` hoặc `55432` đã có ứng dụng khác dùng, sao chép `database/local-db/.env.example` thành `database/local-db/.env` nếu chưa có. Sửa `BLUE_MOON_API_PORT` hoặc `BLUE_MOON_DB_PORT` tương ứng và chạy với file cấu hình đó. Dùng cổng API mới trong Postman và khi gọi `/health`.
 
 ```bash
+docker compose --env-file database/local-db/.env -f database/local-db/compose.yaml --profile app up --build -d --wait
+```
+
+Trong file cấu hình Compose này, cậu có thể điền `AUTH_JWT_SECRET` gồm 64 ký tự hex để giữ khóa ký token giữa các lần khởi động.
+
+## Chạy backend trực tiếp khi sửa mã
+
+Cài Node.js 24, npm và OpenSSL. Dùng Docker cho PostgreSQL. Nếu đang chạy cả stack Docker ở cổng mặc định, dừng container `backend` trước khi chạy Express trên cùng cổng.
+
+```bash
+docker compose -f database/local-db/compose.yaml --profile app stop backend
 docker compose -f database/local-db/compose.yaml up -d --wait db
 npm ci
 ```
 
-Nếu chưa có `.env` trong `BE/`, sao chép `.env.example` thành `.env` và điền `AUTH_JWT_SECRET` bằng chuỗi hex 64 ký tự, chẳng hạn từ `openssl rand -hex 32`. Cập nhật `DATABASE_URL` nếu cổng hoặc mật khẩu PostgreSQL local đã thay đổi. Sau đó chạy:
+Nếu chưa có `BE/.env`, sao chép `BE/.env.example` thành `BE/.env`. Chạy `openssl rand -hex 32` rồi điền kết quả vào `AUTH_JWT_SECRET`. Cập nhật `DATABASE_URL` nếu cổng hoặc mật khẩu PostgreSQL local đã đổi. Sau đó tạo Prisma Client và khởi động API.
 
 ```bash
 npx prisma generate
 npm run typecheck
 npm run dev
 ```
+
+`npm run dev` tự khởi động lại server khi sửa mã. Nhấn `Ctrl+C` để dừng server. Nếu vừa đổi Prisma schema hoặc mới pull thay đổi liên quan, chạy lại `npx prisma generate` trước khi chạy server.
+
+## Nơi tìm mã
+
+| Đường dẫn | Nội dung |
+| --- | --- |
+| [`src/`](src/) | Routes, controllers, services và repositories của Express |
+| [`prisma/schema.prisma`](prisma/schema.prisma) | Prisma schema |
+| [`database/`](database/) | SQL, migration, seed và Docker Compose cho PostgreSQL local |
+| [`contracts/openapi.yaml`](contracts/openapi.yaml) | Đường dẫn, request và response của API |
