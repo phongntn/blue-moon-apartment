@@ -2,7 +2,5 @@
 .env.*
 !.env.example
 
-/apps/backend/src/generated/prisma
+/src/generated/prisma/
 node_modules/
-.dart_tool/
-build/

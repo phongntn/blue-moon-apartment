@@ -1,18 +1,19 @@
-# Blue Moon
+# Blue Moon Backend
 
-Ứng dụng quản lý chung cư Blue Moon. Ban quản lý và bảo vệ sử dụng ứng dụng desktop. Chủ nhà và kỹ thuật viên sử dụng ứng dụng mobile.
+Backend quản lý chung cư Blue Moon. Thư mục `BE/` là thư mục gốc của dự án Node.js. Mã Flutter nằm trong `FE/` ở cấp repository.
 
 | Thư mục | Nội dung |
 | --- | --- |
 | `database/` | Schema, migration, seed và cấu hình PostgreSQL local |
-| `apps/backend/` | Backend dùng chung cho hai ứng dụng |
-| `apps/client/` | Project Flutter dùng chung cho desktop và mobile |
+| `src/` | Mã Express, gồm routes, controllers, services và repositories |
+| `prisma/` | Prisma schema để tạo Prisma Client |
 | `contracts/` | Đặc tả API giữa backend và frontend |
 | `docs/` | Hướng dẫn và quyết định kỹ thuật của nhóm |
 
-Sau khi clone repo, mở Docker và chạy lệnh này ở thư mục gốc để bật cả API và PostgreSQL. Node.js 24, các gói npm và Prisma Client được chuẩn bị trong image backend.
+Sau khi clone repo, mở Docker rồi chạy từ thư mục gốc của repository. Image backend chuẩn bị Node.js 24, các gói npm và Prisma Client.
 
 ```bash
+cd BE
 docker compose -f database/local-db/compose.yaml --profile app up --build -d --wait
 ```
 
@@ -28,11 +29,17 @@ Dừng cả hai service và giữ dữ liệu bằng lệnh sau:
 docker compose -f database/local-db/compose.yaml --profile app down
 ```
 
-Nếu muốn chạy Express trực tiếp trên máy, chỉ bật PostgreSQL:
+Nếu muốn chạy Express trực tiếp bằng Node.js 24, ở trong `BE/`, bật PostgreSQL rồi cài gói npm:
 
 ```bash
-cd database/local-db
-docker compose up -d --wait
+docker compose -f database/local-db/compose.yaml up -d --wait db
+npm ci
 ```
 
-Flutter vẫn cần bộ công cụ theo nền tảng nếu thành viên muốn chạy hoặc build app từ mã nguồn.
+Nếu chưa có `.env` trong `BE/`, sao chép `.env.example` thành `.env` và điền `AUTH_JWT_SECRET` bằng chuỗi hex 64 ký tự, chẳng hạn từ `openssl rand -hex 32`. Cập nhật `DATABASE_URL` nếu cổng hoặc mật khẩu PostgreSQL local đã thay đổi. Sau đó chạy:
+
+```bash
+npx prisma generate
+npm run typecheck
+npm run dev
+```
