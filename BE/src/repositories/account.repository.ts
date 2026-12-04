@@ -7,6 +7,8 @@ const profileSelect = {
     role: { select: { role_code: true } },
 } as const;
 
+const managedAccountSelect = { ...profileSelect, status: true } as const;
+
 export function findAccountForLogin(username: string) {
     return prisma.user_account.findUnique({
         where: { username },
@@ -22,5 +24,48 @@ export function findActiveAccountById(accountId: bigint) {
     return prisma.user_account.findUnique({
         where: { account_id: accountId, status: "ACTIVE" },
         select: profileSelect,
+    });
+}
+
+type CreateHomeownerInput = {
+    username: string;
+    displayName: string;
+    email: string;
+    phoneNumber: string | null;
+    passwordHash: string;
+};
+
+export function createHomeownerAccount(input: CreateHomeownerInput) {
+    return prisma.user_account.create({
+        data: {
+            username: input.username,
+            display_name: input.displayName,
+            email: input.email,
+            phone_number: input.phoneNumber,
+            password_hash: input.passwordHash,
+            role: { connect: { role_code: "HOMEOWNER" } },
+            status: "ACTIVE",
+        },
+        select: managedAccountSelect,
+    });
+}
+
+export function lockHomeownerAccount(accountId: bigint) {
+    return prisma.$transaction(async (tx) => {
+        const homeowner = {
+            account_id: accountId,
+            role: { role_code: "HOMEOWNER" },
+        };
+
+        // Update only ACTIVE accounts. Never change INACTIVE to LOCKED.
+        await tx.user_account.updateMany({
+            where: { ...homeowner, status: "ACTIVE" },
+            data: { status: "LOCKED" },
+        });
+
+        return tx.user_account.findFirst({
+            where: homeowner,
+            select: managedAccountSelect,
+        });
     });
 }

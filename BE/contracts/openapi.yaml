@@ -441,12 +441,305 @@ paths:
                             schema: { $ref: "#/components/schemas/Error" }
                 "500": { $ref: "#/components/responses/InternalError" }
 
+    /accounts:
+        post:
+            operationId: createHomeownerAccount
+            tags: [Accounts]
+            summary: Tạo tài khoản chủ nhà
+            description: >
+                Chỉ ADMIN được tạo. Tài khoản mới có role HOMEOWNER và status ACTIVE.
+                Backend bỏ khoảng trắng hai đầu của username, displayName, email và phoneNumber,
+                đồng thời chuyển username và email thành chữ thường.
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema: { $ref: "#/components/schemas/CreateHomeownerAccountInput" }
+                        example:
+                            username: linh
+                            displayName: Linh mẫu
+                            email: linh@example.com
+                            password: ExamplePass123!
+            responses:
+                "201":
+                    description: Đã tạo tài khoản chủ nhà ở trạng thái ACTIVE.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/HomeownerAccountResponse" }
+                            example:
+                                data: { id: "12", username: linh, displayName: Linh mẫu, role: HOMEOWNER, status: ACTIVE }
+                "400": { $ref: "#/components/responses/InvalidBody" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "409":
+                    description: ACCOUNT_ALREADY_EXISTS. Username hoặc email đã được sử dụng.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "413": { $ref: "#/components/responses/PayloadTooLarge" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /accounts/{id}/status:
+        patch:
+            operationId: lockHomeownerAccount
+            tags: [Accounts]
+            summary: Khóa tài khoản chủ nhà
+            description: >
+                Chỉ ADMIN được khóa. Gửi lại yêu cầu với tài khoản đã LOCKED vẫn thành công.
+                Sau khi khóa, token của tài khoản nhận 401 ở các API yêu cầu xác thực.
+            parameters:
+                - $ref: "#/components/parameters/AccountId"
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            additionalProperties: false
+                            required: [status]
+                            properties:
+                                status: { type: string, const: LOCKED }
+                        example: { status: LOCKED }
+            responses:
+                "200":
+                    description: Tài khoản chủ nhà đang ở trạng thái LOCKED.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/HomeownerAccountResponse" }
+                            example:
+                                data: { id: "12", username: linh, displayName: Linh mẫu, role: HOMEOWNER, status: LOCKED }
+                "400": { $ref: "#/components/responses/InvalidBody" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: ACCOUNT_NOT_FOUND. Tài khoản không tồn tại hoặc không có role HOMEOWNER.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "409":
+                    description: ACCOUNT_STATUS_CONFLICT. Tài khoản đang ở trạng thái INACTIVE.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "413": { $ref: "#/components/responses/PayloadTooLarge" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /apartments/{apartmentId}/residencies:
+        parameters:
+            - $ref: "#/components/parameters/ResidencyApartmentId"
+        get:
+            operationId: listApartmentResidencies
+            tags: [Residencies]
+            summary: Liệt kê cư trú theo căn hộ
+            description: >
+                ADMIN và HOMEOWNER đang được gán căn hộ có quyền xem. Kết quả sắp xếp
+                theo ngày bắt đầu giảm dần, rồi theo ID lượt cư trú giảm dần.
+                Với HOMEOWNER, trường resident của lượt cư trú ngoài thời gian hiệu lực là null.
+            parameters:
+                - name: scope
+                  in: query
+                  description: >
+                      current chỉ trả lượt đã bắt đầu và chưa đến ngày rời đi theo ngày Việt Nam.
+                      all trả cả lịch sử.
+                  schema: { type: string, enum: [current, all], default: current }
+            responses:
+                "200":
+                    description: Các lượt cư trú thuộc phạm vi đã chọn.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/Residency" }
+                            example: { data: [] }
+                "400":
+                    description: INVALID_INPUT. ID căn hộ hoặc scope không hợp lệ.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404": { $ref: "#/components/responses/ResidencyApartmentNotFound" }
+                "500": { $ref: "#/components/responses/InternalError" }
+        post:
+            operationId: createApartmentResidency
+            tags: [Residencies]
+            summary: Tạo lượt cư trú tại căn hộ
+            description: Chỉ ADMIN được tạo. Gửi residentId để dùng hồ sơ cũ hoặc resident để tạo hồ sơ cùng lượt cư trú.
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema: { $ref: "#/components/schemas/CreateResidencyInput" }
+                        examples:
+                            existingResident:
+                                value: { residentId: "18", moveInDate: "2026-12-03", residencyType: PERMANENT }
+                            newResident:
+                                value:
+                                    resident: { fullName: Nguyễn Minh }
+                                    moveInDate: "2026-12-03"
+                                    residencyType: PERMANENT
+            responses:
+                "201":
+                    description: Đã tạo lượt cư trú.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/ResidencyResponse" }
+                            example:
+                                data:
+                                    id: "52"
+                                    apartmentId: "101"
+                                    moveInDate: "2026-12-03"
+                                    moveOutDate: null
+                                    residencyType: PERMANENT
+                                    resident: { id: "18", fullName: Nguyễn Minh, phoneNumber: null }
+                "400": { $ref: "#/components/responses/InvalidBody" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: APARTMENT_NOT_FOUND hoặc RESIDENT_NOT_FOUND.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "409":
+                    description: RESIDENCY_PERIOD_CONFLICT. Lượt mới chồng với một lượt cư trú của cùng cư dân.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "413": { $ref: "#/components/responses/PayloadTooLarge" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /apartments/{apartmentId}/residents/{residentId}:
+        patch:
+            operationId: updateApartmentResident
+            tags: [Residencies]
+            summary: Cập nhật hồ sơ cư dân hiện tại của căn hộ
+            description: >
+                ADMIN hoặc HOMEOWNER đang được gán căn hộ có thể cập nhật cư dân
+                đang cư trú tại căn. Gửi ít nhất một trường. Bỏ qua trường nào thì giữ nguyên
+                trường đó. Gửi phoneNumber null để xóa số điện thoại.
+            parameters:
+                - $ref: "#/components/parameters/ResidencyApartmentId"
+                - $ref: "#/components/parameters/ResidentId"
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema: { $ref: "#/components/schemas/UpdateResidentInput" }
+                        example: { phoneNumber: null }
+            responses:
+                "200":
+                    description: Hồ sơ cư dân sau khi cập nhật.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data: { $ref: "#/components/schemas/Resident" }
+                            example:
+                                data: { id: "18", fullName: Nguyễn Minh, phoneNumber: null }
+                "400": { $ref: "#/components/responses/InvalidBody" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: >
+                        APARTMENT_NOT_FOUND khi căn hộ không tồn tại hoặc nằm ngoài phạm vi được xem.
+                        RESIDENT_NOT_FOUND khi cư dân không tồn tại hoặc không còn cư trú tại căn.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "413": { $ref: "#/components/responses/PayloadTooLarge" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /apartments/{apartmentId}/residencies/{residencyId}/move-out:
+        patch:
+            operationId: endApartmentResidency
+            tags: [Residencies]
+            summary: Kết thúc lượt cư trú
+            description: Chỉ ADMIN được kết thúc lượt cư trú của căn hộ và giữ lại bản ghi lịch sử.
+            parameters:
+                - $ref: "#/components/parameters/ResidencyApartmentId"
+                - $ref: "#/components/parameters/ResidencyId"
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            additionalProperties: false
+                            required: [moveOutDate]
+                            properties:
+                                moveOutDate:
+                                    type: string
+                                    format: date
+                                    description: Ngày rời đi phải sau moveInDate và không sau ngày hiện tại tại Việt Nam.
+                        example: { moveOutDate: "2026-12-04" }
+            responses:
+                "200":
+                    description: Lượt cư trú đã cập nhật ngày rời đi.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/ResidencyResponse" }
+                            example:
+                                data:
+                                    id: "52"
+                                    apartmentId: "101"
+                                    moveInDate: "2026-12-03"
+                                    moveOutDate: "2026-12-04"
+                                    residencyType: PERMANENT
+                                    resident: { id: "18", fullName: Nguyễn Minh, phoneNumber: null }
+                "400": { $ref: "#/components/responses/InvalidBody" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: APARTMENT_NOT_FOUND hoặc RESIDENCY_NOT_FOUND khi lượt cư trú không thuộc căn.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "409":
+                    description: RESIDENCY_ALREADY_ENDED hoặc RESIDENCY_PERIOD_CONFLICT.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "413": { $ref: "#/components/responses/PayloadTooLarge" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
 components:
     securitySchemes:
         bearerAuth:
             type: http
             scheme: bearer
             bearerFormat: JWT
+
+    parameters:
+        AccountId:
+            name: id
+            in: path
+            required: true
+            schema: { $ref: "#/components/schemas/BlueMoonId" }
+            example: "12"
+        ResidencyApartmentId:
+            name: apartmentId
+            in: path
+            required: true
+            schema: { $ref: "#/components/schemas/BlueMoonId" }
+            example: "101"
+        ResidentId:
+            name: residentId
+            in: path
+            required: true
+            schema: { $ref: "#/components/schemas/BlueMoonId" }
+            example: "18"
+        ResidencyId:
+            name: residencyId
+            in: path
+            required: true
+            schema: { $ref: "#/components/schemas/BlueMoonId" }
+            example: "52"
 
     schemas:
         User:
@@ -512,6 +805,101 @@ components:
                 effectiveUntil: { type: "null" }
                 reason: { type: string }
 
+        BlueMoonId:
+            type: string
+            pattern: "^[1-9][0-9]{0,18}$"
+            description: ID nguyên dương biểu diễn bằng chuỗi. Giá trị tối đa là 9223372036854775807.
+
+        CreateHomeownerAccountInput:
+            type: object
+            required: [username, displayName, email, password]
+            properties:
+                username: { type: string, minLength: 1, maxLength: 100, pattern: '\S' }
+                displayName: { type: string, minLength: 1, maxLength: 150, pattern: '\S' }
+                email: { type: string, format: email, maxLength: 254 }
+                password:
+                    type: string
+                    format: password
+                    writeOnly: true
+                    minLength: 12
+                    description: Tối đa 72 byte theo UTF-8.
+                phoneNumber: { type: string, minLength: 1, maxLength: 30, pattern: '\S' }
+
+        HomeownerAccountResponse:
+            type: object
+            required: [data]
+            properties:
+                data:
+                    type: object
+                    required: [id, username, displayName, role, status]
+                    properties:
+                        id: { $ref: "#/components/schemas/BlueMoonId" }
+                        username: { type: string }
+                        displayName: { type: string }
+                        role: { type: string, const: HOMEOWNER }
+                        status: { type: string, enum: [ACTIVE, LOCKED] }
+
+        CreateResidencyInput:
+            type: object
+            additionalProperties: false
+            required: [moveInDate, residencyType]
+            oneOf:
+                - required: [residentId]
+                - required: [resident]
+            properties:
+                residentId: { $ref: "#/components/schemas/BlueMoonId" }
+                resident:
+                    type: object
+                    additionalProperties: false
+                    required: [fullName]
+                    properties:
+                        fullName: { type: string, minLength: 1, maxLength: 150, pattern: '\S' }
+                        phoneNumber: { type: string, minLength: 1, maxLength: 30, pattern: '\S' }
+                moveInDate:
+                    type: string
+                    format: date
+                    description: Ngày bắt đầu cư trú không sau ngày hiện tại tại Việt Nam.
+                residencyType: { type: string, minLength: 1, maxLength: 50, pattern: '\S' }
+
+        UpdateResidentInput:
+            type: object
+            additionalProperties: false
+            anyOf:
+                - required: [fullName]
+                - required: [phoneNumber]
+            properties:
+                fullName: { type: string, minLength: 1, maxLength: 150, pattern: '\S' }
+                phoneNumber: { type: [string, "null"], minLength: 1, maxLength: 30, pattern: '\S' }
+
+        Resident:
+            type: object
+            required: [id, fullName, phoneNumber]
+            properties:
+                id: { $ref: "#/components/schemas/BlueMoonId" }
+                fullName: { type: string }
+                phoneNumber: { type: [string, "null"] }
+
+        Residency:
+            type: object
+            required: [id, apartmentId, moveInDate, moveOutDate, residencyType, resident]
+            properties:
+                id: { $ref: "#/components/schemas/BlueMoonId" }
+                apartmentId: { $ref: "#/components/schemas/BlueMoonId" }
+                moveInDate: { type: string, format: date }
+                moveOutDate: { type: [string, "null"], format: date }
+                residencyType: { type: string }
+                resident:
+                    description: Có thể là null khi HOMEOWNER xem lượt cư trú ngoài thời gian hiệu lực.
+                    oneOf:
+                        - $ref: "#/components/schemas/Resident"
+                        - type: "null"
+
+        ResidencyResponse:
+            type: object
+            required: [data]
+            properties:
+                data: { $ref: "#/components/schemas/Residency" }
+
         Error:
             type: object
             required: [error]
@@ -524,6 +912,26 @@ components:
                         message: { type: string }
 
     responses:
+        InvalidBody:
+            description: INVALID_INPUT hoặc INVALID_JSON.
+            content:
+                application/json:
+                    schema: { $ref: "#/components/schemas/Error" }
+        OperationForbidden:
+            description: FORBIDDEN. Vai trò hiện tại không có quyền thực hiện thao tác.
+            content:
+                application/json:
+                    schema: { $ref: "#/components/schemas/Error" }
+        ResidencyApartmentNotFound:
+            description: APARTMENT_NOT_FOUND. Căn hộ không tồn tại hoặc nằm ngoài phạm vi được xem.
+            content:
+                application/json:
+                    schema: { $ref: "#/components/schemas/Error" }
+        PayloadTooLarge:
+            description: PAYLOAD_TOO_LARGE. Body vượt 8 KB.
+            content:
+                application/json:
+                    schema: { $ref: "#/components/schemas/Error" }
         Unauthorized:
             description: Bearer token thiếu, hết hạn hoặc không hợp lệ.
             headers:

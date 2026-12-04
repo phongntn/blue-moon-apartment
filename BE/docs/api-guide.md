@@ -14,6 +14,12 @@ Các path trong bảng tính từ `/api/v1`.
 | `GET /apartments/{id}` | `ADMIN`, `HOMEOWNER` trong phạm vi căn được xem | `200`, trả chi tiết căn. |
 | `POST /apartments/{id}/ownership-assignments` | `ADMIN` | `201`, tạo lần gán chủ đầu tiên. |
 | `POST /apartments/{id}/ownership-transfers` | `ADMIN` | `201`, kết thúc lần gán đang hiệu lực và tạo lần gán mới. |
+| `POST /accounts` | `ADMIN` | `201`, tạo tài khoản `HOMEOWNER` ở trạng thái `ACTIVE`. |
+| `PATCH /accounts/{id}/status` | `ADMIN` | `200`, khóa tài khoản `HOMEOWNER`. Gửi lại khi đã khóa vẫn trả `200`. |
+| `GET /apartments/{apartmentId}/residencies` | `ADMIN`, `HOMEOWNER` có quyền hiện tại với căn | `200`, trả cư trú hiện tại hoặc lịch sử theo `scope`. |
+| `POST /apartments/{apartmentId}/residencies` | `ADMIN` | `201`, ghi nhận vào ở cho cư dân mới hoặc đã có hồ sơ. |
+| `PATCH /apartments/{apartmentId}/residents/{residentId}` | `ADMIN`, `HOMEOWNER` có quyền hiện tại với căn | `200`, sửa tên hoặc số điện thoại của người đang cư trú tại căn. |
+| `PATCH /apartments/{apartmentId}/residencies/{residencyId}/move-out` | `ADMIN` | `200`, ghi ngày ra ở của lần cư trú đang mở. |
 
 ## Đăng nhập và đọc dữ liệu
 
@@ -24,7 +30,7 @@ Các path trong bảng tính từ `/api/v1`.
 
 ## Gán và chuyển chủ từ desktop
 
-Lấy `id` của căn từ API danh sách. `homeownerAccountId` là ID của tài khoản `HOMEOWNER` đang hoạt động. Khi kiểm thử bằng seed, có thể lấy ID từ `data.user.id` khi đăng nhập với tài khoản mẫu nhận căn. Bản hiện tại chưa có API tra danh sách tài khoản chủ nhà. Các ID dưới đây chỉ minh họa định dạng.
+Lấy `id` của căn từ API danh sách. `homeownerAccountId` là ID của tài khoản `HOMEOWNER` đang hoạt động. Với tài khoản mới, lấy ID từ `data.id` của `POST /accounts`. Khi dùng tài khoản seed, lấy ID từ `data.user.id` khi đăng nhập với tài khoản nhận căn. Bản hiện tại chưa có API tra danh sách tài khoản chủ nhà. Các ID dưới đây chỉ minh họa định dạng.
 
 Với căn chưa có lịch sử gán chủ, gửi `POST /apartments/{id}/ownership-assignments`.
 
@@ -47,6 +53,21 @@ Khi chuyển chủ, gọi `GET /apartments/{id}` bằng quyền `ADMIN` để l�
 
 Cả hai thao tác cần `reason` dài 1–500 ký tự sau khi bỏ khoảng trắng ở hai đầu. Response `201` chứa ID lần gán mới trong `data.id`. Chuyển chủ còn trả `data.previousAssignmentId`. Sau khi thành công, tải lại chi tiết căn và danh sách căn đang hiển thị.
 
+## Tạo và khóa tài khoản chủ nhà
+
+`POST /accounts` nhận `username`, `displayName`, `email`, `password` và `phoneNumber` nếu có. Backend chuẩn hóa `username` và `email` thành chữ thường sau khi bỏ khoảng trắng ở hai đầu. Mật khẩu cần ít nhất 12 ký tự và tối đa 72 byte UTF-8. Response có `data` gồm `id`, `username`, `displayName`, `role` và `status`.
+
+Gửi `{"status":"LOCKED"}` đến `PATCH /accounts/{id}/status` với ID tài khoản chủ nhà. Sau khi khóa, lần đăng nhập tiếp theo trả `401 INVALID_CREDENTIALS`. Gọi API được bảo vệ bằng token cũ trả `401 UNAUTHORIZED`. Bản ghi gán chủ và cư trú được lưu nguyên.
+
+## Ghi nhận và cập nhật cư trú
+
+- Để xem cư trú hiện tại, dùng `GET /apartments/{apartmentId}/residencies` hoặc `?scope=current`. Dùng `?scope=all` để xem cả lịch sử. Chủ nhà chỉ được đọc căn hiện có quyền. Với chủ nhà, các dòng ngoài thời gian cư trú hiện tại vẫn có mốc ngày và loại cư trú nhưng trả `resident: null`. `ADMIN` nhận hồ sơ cư dân cả trong lịch sử.
+- Khi vào ở, `POST /apartments/{apartmentId}/residencies` nhận `moveInDate`, `residencyType` và đúng một trong hai trường `residentId` hoặc `resident`. Dùng `residentId` cho người đã có hồ sơ. Với người mới, gửi `resident` gồm `fullName` và `phoneNumber` nếu có.
+- Khi sửa hồ sơ người đang cư trú, gửi `fullName` hoặc `phoneNumber` vào `PATCH /apartments/{apartmentId}/residents/{residentId}`. Có thể gửi cả hai trường. Gửi `{"phoneNumber":null}` để xóa số điện thoại.
+- Khi ra ở, gửi `moveOutDate` đến `PATCH /apartments/{apartmentId}/residencies/{residencyId}/move-out`. Ngày ra phải sau ngày vào. Ngày vào và ra có dạng `YYYY-MM-DD` và không sau ngày hiện tại theo `Asia/Ho_Chi_Minh`.
+
+Trong dữ liệu cư trú, `id` là ID lần cư trú, còn `resident.id` là ID hồ sơ người khi có hồ sơ trong response. Với các dòng cư trú hiện tại, cả hai vai trò đều nhận `resident` gồm `id`, `fullName` và `phoneNumber`.
+
 ## Xử lý lỗi ở frontend
 
 Đọc `error.code` để chọn cách xử lý. `error.message` là thông báo đi kèm.
@@ -61,6 +82,9 @@ Cả hai thao tác cần `reason` dài 1–500 ký tự sau khi bỏ khoảng tr
 | `409 APARTMENT_ALREADY_ASSIGNED` | Cập nhật chi tiết căn. Căn đã có lịch sử gán chủ; luồng chuyển chủ cần một lần gán đang hiệu lực. |
 | `409 OWNERSHIP_CHANGED` | Tải chi tiết mới và yêu cầu người dùng xác nhận lại. Gửi `expectedAssignmentId` mới nếu tiếp tục. |
 | `409 SAME_HOMEOWNER` hoặc `OWNERSHIP_PERIOD_CONFLICT` | Yêu cầu chọn tài khoản khác nếu trùng chủ; tải lại chi tiết và báo ban quản lý nếu xung đột khoảng hiệu lực vẫn còn. |
-| `413 PAYLOAD_TOO_LARGE` | Các endpoint `POST` hiện giới hạn JSON ở 8 KB. Kiểm tra lại dữ liệu gửi đi. |
+| `404 ACCOUNT_NOT_FOUND`, `RESIDENT_NOT_FOUND` hoặc `RESIDENCY_NOT_FOUND` | Kiểm tra ID và tải lại dữ liệu. Hồ sơ chỉ sửa được khi người đó đang ở đúng căn. |
+| `409 ACCOUNT_ALREADY_EXISTS` hoặc `ACCOUNT_STATUS_CONFLICT` | Kiểm tra username/email đã dùng hoặc trạng thái tài khoản trước khi khóa. |
+| `409 RESIDENCY_PERIOD_CONFLICT` hoặc `RESIDENCY_ALREADY_ENDED` | Tải lại lịch sử. Kiểm tra khoảng ngày bị chồng hoặc lần cư trú đã có ngày ra. |
+| `413 PAYLOAD_TOO_LARGE` | Các endpoint nhận JSON giới hạn body ở 8 KB. Kiểm tra lại dữ liệu gửi đi. |
 | `422 INVALID_HOMEOWNER` | Kiểm tra ID và chọn tài khoản chủ nhà đang hoạt động. |
 | `500 INTERNAL_ERROR` | Báo lỗi hệ thống. Nếu một lệnh ghi gặp lỗi hoặc timeout, tải lại trạng thái trước khi thử lại. |
