@@ -31,6 +31,8 @@ Health check cần trả `{"status":"ok","database":"connected"}`. Đặt biến
 | 10 | Login lại, gọi `POST /auth/logout` với refresh token, rồi gọi `/me` bằng access token của phiên đó. | Logout `204`, `/me` trả `401 UNAUTHORIZED`. Logout lần nữa vẫn `204`. |
 | 11 | Login `hung`. Admin khóa tài khoản Hùng. Dùng token Hùng gọi `/me` và refresh. | `/me` trả `401 UNAUTHORIZED`, refresh trả `401 INVALID_REFRESH_TOKEN`. Chạy ca này sau cùng vì Hùng bị khóa. |
 | 12 | Refresh với body `{}` hoặc `{"refreshToken":"abc"}`. | `400 INVALID_INPUT`. |
+| 13 | Login `admin` hai lần để có phiên A và B (hai thiết bị). Logout phiên A, rồi gọi `/me` bằng access token của A và B, sau đó refresh phiên B. | `/me` của A trả `401 UNAUTHORIZED`; `/me` của B trả `200`; refresh B trả `200`. |
+| 14 | Login `admin`, gửi đồng thời hai `POST /auth/refresh` với cùng refresh token. | Một request trả `200`, request còn lại trả `401 INVALID_REFRESH_TOKEN`, và phiên đó kết thúc. |
 
 Lấy ID tài khoản Lan từ `data.user.id` lúc đăng nhập. Xem [payload gán và chuyển chủ](api-guide.md#gán-và-chuyển-chủ-từ-desktop) để nhập đúng kiểu dữ liệu.
 

@@ -26,12 +26,41 @@ Các path trong bảng tính từ `/api/v1`.
 ## Đăng nhập và đọc dữ liệu
 
 - Gửi `username` và `password` dưới dạng JSON khi đăng nhập. Backend bỏ khoảng trắng ở hai đầu và chuyển username thành chữ thường. Dùng `data.accessToken` cho header `Authorization: Bearer <accessToken>` trên các request được bảo vệ.
-- Access token có hạn `900` giây. Lưu `refreshToken` ở nơi an toàn trên thiết bị, ví dụ `flutter_secure_storage`. Khi API trả `401 UNAUTHORIZED`, gửi `POST /auth/refresh` với `{"refreshToken":"<token>"}` để lấy cặp token mới, rồi gửi lại request vừa lỗi. Thay cả hai token bằng giá trị mới vì refresh token cũ không dùng lại được.
-- Phiên hết hạn sau 7 ngày không gia hạn và không kéo dài quá 30 ngày kể từ lúc đăng nhập. Khi refresh trả `401 INVALID_REFRESH_TOKEN`, xóa cả hai token và đưa người dùng về màn đăng nhập.
-- Nếu hai request cùng refresh bằng một token, chỉ request đầu thành công. Request sau bị coi là dùng lại token và cả phiên bị kết thúc. Frontend nên gom các lần refresh đồng thời thành một.
-- Khi đăng xuất, gửi `POST /auth/logout` với refresh token hiện tại rồi xóa token trên thiết bị. API trả `204` kể cả khi phiên đã hết hạn.
+- Access token có hạn `900` giây. Login còn trả `refreshToken` để gia hạn phiên. Xem [Phiên đăng nhập trên desktop và mobile](#phiên-đăng-nhập-trên-desktop-và-mobile) để xử lý token hết hạn và đăng xuất.
 - Các API nghiệp vụ trả dữ liệu thành công trong `data` và trả lỗi trong `error`. ID như `id`, `homeownerAccountId` và `assignmentId` là chuỗi số nguyên dương. `area` là chuỗi thập phân hai chữ số, ví dụ `"72.00"`. Thời điểm trả dạng ISO 8601 UTC.
 - Danh sách căn hộ hiện trả toàn bộ các căn người dùng được phép xem. Chi tiết căn cho `ADMIN` có `currentOwnership`, với giá trị `null` nếu chưa có lần gán hiệu lực. Trường này được bỏ khỏi response của `HOMEOWNER`.
+
+## Phiên đăng nhập trên desktop và mobile
+
+Desktop và mobile dùng cùng các quy tắc dưới đây.
+
+| Tình huống | Hành vi đã chốt |
+| --- | --- |
+| Access token hết hạn sau `900` giây | Ứng dụng tự gia hạn bằng `POST /auth/refresh`, không yêu cầu nhập lại mật khẩu. |
+| Thời hạn phiên | Hết hạn sau 7 ngày không gia hạn và không kéo dài quá 30 ngày kể từ lúc đăng nhập. Sau đó người dùng đăng nhập lại. |
+| Đăng xuất | Chỉ kết thúc phiên trên thiết bị đang dùng. Các thiết bị khác đăng nhập cùng tài khoản vẫn hoạt động. |
+| Đăng nhập trên nhiều thiết bị | Mỗi lần đăng nhập tạo một phiên riêng. Không giới hạn số thiết bị. |
+| Tài khoản bị khóa | Mọi phiên trên mọi thiết bị kết thúc ngay. |
+| Gửi lại refresh token đã dùng | Backend coi là token bị lộ và kết thúc phiên đó. |
+
+Mỗi lần gia hạn trả cặp token mới. Lưu cả `accessToken` và `refreshToken` mới, vì refresh token cũ không dùng lại được. Lưu `refreshToken` ở nơi an toàn trên thiết bị, ví dụ `flutter_secure_storage`.
+
+### Khi API trả 401
+
+1. Khi một request nhận `401 UNAUTHORIZED`, bắt đầu một lần refresh nếu chưa có lần nào đang chạy. Các request khác nhận `401` trong lúc đó chờ kết quả của lần refresh này, không gửi refresh riêng.
+2. Refresh trả `200`: lưu cặp token mới và gửi lại các request đang chờ bằng access token mới. Mỗi request chỉ được gửi lại một lần.
+3. Refresh trả `401 INVALID_REFRESH_TOKEN`: phiên đã hết hạn, đã đăng xuất, tài khoản bị khóa hoặc token đã bị thu hồi. Xóa cả hai token, hủy các request đang chờ và đưa người dùng về màn đăng nhập.
+4. Nếu request gửi lại sau khi refresh thành công vẫn nhận `401`, xử lý như bước 3.
+
+Backend chỉ chấp nhận một lần refresh cho mỗi refresh token. Hai lần refresh song song bằng cùng token sẽ kết thúc phiên, nên bước 1 là bắt buộc.
+
+### Lỗi mạng khác với phiên hết hiệu lực
+
+Chỉ `401` mới cho biết phiên không còn dùng được. Khi request hoặc refresh không nhận được response (mất mạng, timeout) hoặc nhận `5xx`, giữ nguyên token và phiên. Báo lỗi kết nối và cho người dùng thử lại. Nếu refresh lỗi mạng sau khi backend đã đổi token, lần thử lại bằng token cũ trả `401 INVALID_REFRESH_TOKEN` và người dùng đăng nhập lại, xử lý theo bước 3.
+
+### Đăng xuất
+
+Gửi `POST /auth/logout` với refresh token hiện tại, rồi xóa cả hai token và về màn đăng nhập. Xóa token trên thiết bị cả khi request lỗi mạng. API trả `204` kể cả khi phiên đã hết hạn hoặc đã bị thu hồi.
 
 ## Gán và chuyển chủ từ desktop
 
@@ -81,8 +110,9 @@ Trong dữ liệu cư trú, `id` là ID lần cư trú, còn `resident.id` là I
 | --- | --- |
 | `400 INVALID_INPUT`, `INVALID_APARTMENT_ID` hoặc `INVALID_JSON` | Kiểm tra dữ liệu đã nhập, ID và JSON gửi đi. |
 | `401 INVALID_CREDENTIALS` khi đăng nhập | Hiển thị lỗi đăng nhập. Tài khoản bị khóa và sai thông tin đăng nhập dùng cùng mã. |
-| `401 UNAUTHORIZED` ở API được bảo vệ | Gọi `POST /auth/refresh` một lần rồi gửi lại request. Nếu refresh cũng lỗi thì yêu cầu đăng nhập lại. |
+| `401 UNAUTHORIZED` ở API được bảo vệ | Gia hạn phiên theo [quy trình khi API trả 401](#khi-api-trả-401). |
 | `401 INVALID_REFRESH_TOKEN` | Xóa token đã lưu và đưa về màn đăng nhập. |
+| Không có response hoặc `5xx` | Giữ phiên, báo lỗi kết nối và cho thử lại. Không đưa về màn đăng nhập. |
 | `403 FORBIDDEN` | Báo tài khoản thiếu quyền thực hiện thao tác. |
 | `404 APARTMENT_NOT_FOUND` | Kiểm tra lại danh sách căn. Với chủ nhà, một căn ngoài phạm vi quyền cũng trả `404`. |
 | `409 APARTMENT_ALREADY_ASSIGNED` | Cập nhật chi tiết căn. Căn đã có lịch sử gán chủ; luồng chuyển chủ cần một lần gán đang hiệu lực. |
