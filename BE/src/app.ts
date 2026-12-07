@@ -5,6 +5,7 @@ import { createApartmentRouter } from "./routes/apartment.routes.ts";
 import { getHealth } from "./controllers/health.controller.ts";
 import { handleRequestError } from "./middleware/error-handler.ts";
 import { createAuthRouter } from "./routes/auth.routes.ts";
+import { createFacilityRouter } from "./routes/facility.routes.ts";
 import { createFeeRouter } from "./routes/fee.routes.ts";
 import { createInvoiceRouter } from "./routes/invoice.routes.ts";
 import { createPaymentRouter } from "./routes/payment.routes.ts";
@@ -28,6 +29,7 @@ export function createApp(signingKey: Uint8Array) {
     app.use("/api/v1", createPaymentRouter(authService));
     app.use("/api/v1", createServiceRequestRouter(authService));
     app.use("/api/v1", createAnnouncementRouter(authService));
+    app.use("/api/v1", createFacilityRouter(authService));
     app.use(handleRequestError);
 
     return app;
