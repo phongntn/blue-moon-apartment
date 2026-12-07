@@ -176,7 +176,9 @@ model facility_status_history {
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model fee_rate {
   fee_rate_id     BigInt    @id @default(autoincrement())
-  fee_type_id     BigInt    @unique(map: "uq_fee_rate_open", where: raw("(effective_until IS NULL)"))
+  /// uq_fee_rate_open (one open rate per fee type) is enforced in SQL only, so
+  /// Prisma keeps fee_type -> fee_rate as one-to-many rate history.
+  fee_type_id     BigInt
   unit            String    @db.VarChar(50)
   unit_price      Decimal   @db.Decimal(18, 4)
   effective_from  DateTime  @db.Date
@@ -193,7 +195,7 @@ model fee_type {
   fee_name     String         @db.VarChar(150)
   description  String?
   status       String         @default("ACTIVE") @db.VarChar(20)
-  fee_rate     fee_rate?
+  fee_rate     fee_rate[]
   invoice_item invoice_item[]
 }
 

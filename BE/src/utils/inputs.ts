@@ -1,3 +1,5 @@
+import { Prisma } from "../generated/prisma/client.ts";
+
 const maxDatabaseId = 9_223_372_036_854_775_807n;
 const vietnamDayFormatter = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Ho_Chi_Minh",
@@ -53,4 +55,36 @@ export function businessDate(): Date {
     const month = parts.find((part) => part.type === "month")!.value;
     const day = parts.find((part) => part.type === "day")!.value;
     return new Date(`${year}-${month}-${day}T00:00:00.000Z`);
+}
+
+/** Reads a billing period written as YYYY-MM and returns its first day (UTC). */
+export function parsePeriod(value: unknown): Date | null {
+    if (typeof value !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value) || value.startsWith("0000")) {
+        return null;
+    }
+    return new Date(`${value}-01T00:00:00.000Z`);
+}
+
+export function formatPeriod(value: Date): string {
+    return value.toISOString().slice(0, 7);
+}
+
+/** The billing period that contains today in Asia/Ho_Chi_Minh. */
+export function currentPeriod(): Date {
+    return parsePeriod(formatDateOnly(businessDate()).slice(0, 7))!;
+}
+
+/**
+ * Reads a non-negative decimal sent as a JSON number or string, without going
+ * through floating point arithmetic. Returns null when it does not fit
+ * NUMERIC(integerDigits + scale, scale).
+ */
+export function parseDecimal(value: unknown, integerDigits: number, scale: number): Prisma.Decimal | null {
+    let text: string;
+    if (typeof value === "string") text = value.trim();
+    else if (typeof value === "number" && Number.isFinite(value)) text = String(value);
+    else return null;
+
+    const pattern = new RegExp(`^\\d{1,${integerDigits}}(\\.\\d{1,${scale}})?$`);
+    return pattern.test(text) ? new Prisma.Decimal(text) : null;
 }

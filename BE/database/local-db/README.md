@@ -11,7 +11,7 @@ docker compose up -d --wait
 docker compose exec db psql -U blue_moon -d blue_moon
 ```
 
-Lần đầu trên volume trống, PostgreSQL chạy schema gốc → migration 002 → migration 003 → migration 004 → migration 005 → `seed.sql`. Các lần khởi động sau dùng lại volume. PostgreSQL nghe trên `127.0.0.1:55432`. Nếu cổng đã được dùng, sao chép `.env.example` thành `.env` và sửa `BLUE_MOON_DB_PORT`.
+Lần đầu trên volume trống, PostgreSQL chạy schema gốc → migration 002 → migration 003 → migration 004 → migration 005 → migration 006 → `seed.sql`. Các lần khởi động sau dùng lại volume. PostgreSQL nghe trên `127.0.0.1:55432`. Nếu cổng đã được dùng, sao chép `.env.example` thành `.env` và sửa `BLUE_MOON_DB_PORT`.
 
 Thêm `--profile app` trước `up` để chạy cả backend trong Docker. API mặc định nghe trên `127.0.0.1:3000` và kết nối PostgreSQL qua địa chỉ `db:5432` trong mạng Compose. Có thể đổi cổng API trên máy bằng `BLUE_MOON_API_PORT` trong `.env`.
 
@@ -103,5 +103,23 @@ Nếu kết quả rỗng, áp migration một lần rồi khởi động lại b
 
 ```bash
 docker compose exec -T db psql -U blue_moon -d blue_moon -X -v ON_ERROR_STOP=1   < migrations/005_auth_session.sql
+docker compose --profile app up --build -d --wait
+```
+
+## Áp migration 006 và biểu phí mẫu cho volume đang dùng
+
+Nếu volume đã có migration 005, sao lưu rồi kiểm tra ràng buộc đơn giá đã có chưa.
+
+```bash
+docker compose exec -T db psql -U blue_moon -d blue_moon -X -c \
+  "SELECT conname FROM pg_constraint WHERE conname = 'ex_fee_rate_period';"
+```
+
+Nếu kết quả là `0 rows`, áp migration rồi chạy lại seed để thêm loại phí điện, nước và đơn giá mẫu. Seed bỏ qua dữ liệu đã có. Migration thất bại nếu bảng `fee_rate` đã có mốc không phải ngày 1 hoặc các khoảng chồng nhau.
+
+```bash
+docker compose exec -T db psql -U blue_moon -d blue_moon -X -v ON_ERROR_STOP=1 \
+  < migrations/006_fee_rate_periods.sql
+docker compose exec -T db psql -U blue_moon -d blue_moon -X -v ON_ERROR_STOP=1 < seed.sql
 docker compose --profile app up --build -d --wait
 ```
