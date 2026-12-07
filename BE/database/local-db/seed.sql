@@ -74,4 +74,12 @@ FROM (VALUES
 JOIN fee_type ft ON ft.fee_code = fixture.fee_code
 WHERE NOT EXISTS (SELECT 1 FROM fee_rate existing WHERE existing.fee_type_id = ft.fee_type_id);
 
+INSERT INTO request_category (category_code, category_name, description)
+VALUES
+    ('MAINTENANCE', 'Sửa chữa, hỏng hóc', 'Điện, nước, thang máy, thiết bị trong căn hoặc khu chung'),
+    ('HYGIENE', 'Vệ sinh', 'Rác, vệ sinh hành lang và khu chung'),
+    ('SECURITY', 'An ninh, trật tự', 'Người lạ, tiếng ồn, gửi xe'),
+    ('OTHER', 'Khác', NULL)
+ON CONFLICT (category_code) DO NOTHING;
+
 COMMIT;

@@ -45,14 +45,39 @@ model alert_recipient {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model announcement {
-  announcement_id         BigInt        @id @default(autoincrement())
+  announcement_id         BigInt                   @id @default(autoincrement())
   published_by_account_id BigInt?
-  title                   String        @db.VarChar(250)
+  title                   String                   @db.VarChar(250)
   content                 String
-  status                  String        @default("DRAFT") @db.VarChar(20)
-  published_at            DateTime?     @db.Timestamptz(6)
-  expires_at              DateTime?     @db.Timestamptz(6)
-  user_account            user_account? @relation(fields: [published_by_account_id], references: [account_id], onDelete: NoAction, onUpdate: NoAction)
+  status                  String                   @default("DRAFT") @db.VarChar(20)
+  published_at            DateTime?                @db.Timestamptz(6)
+  expires_at              DateTime?                @db.Timestamptz(6)
+  audience                String                   @default("ALL") @db.VarChar(20)
+  created_at              DateTime                 @default(now()) @db.Timestamptz(6)
+  user_account            user_account?            @relation(fields: [published_by_account_id], references: [account_id], onDelete: NoAction, onUpdate: NoAction)
+  announcement_apartment  announcement_apartment[]
+  announcement_read       announcement_read[]
+}
+
+model announcement_apartment {
+  announcement_id BigInt
+  apartment_id    BigInt
+  announcement    announcement @relation(fields: [announcement_id], references: [announcement_id], onDelete: NoAction, onUpdate: NoAction)
+  apartment       apartment    @relation(fields: [apartment_id], references: [apartment_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([announcement_id, apartment_id])
+  @@index([apartment_id], map: "ix_announcement_apartment")
+}
+
+model announcement_read {
+  announcement_id BigInt
+  account_id      BigInt
+  read_at         DateTime     @default(now()) @db.Timestamptz(6)
+  announcement    announcement @relation(fields: [announcement_id], references: [announcement_id], onDelete: NoAction, onUpdate: NoAction)
+  user_account    user_account @relation(fields: [account_id], references: [account_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([announcement_id, account_id])
+  @@index([account_id], map: "ix_announcement_read_account")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -70,6 +95,7 @@ model apartment {
   parking_registration     parking_registration[]
   residency                residency[]
   service_request          service_request[]
+  announcement_apartment   announcement_apartment[]
   utility_reading          utility_reading[]
   visitor_visit            visitor_visit[]
 }
@@ -591,6 +617,7 @@ model user_account {
   last_login_at                                                                   DateTime?                  @db.Timestamptz(6)
   alert_recipient                                                                 alert_recipient[]
   announcement                                                                    announcement[]
+  announcement_read                                                               announcement_read[]
   auth_session                                                                    auth_session[]
   apartment_status_history                                                        apartment_status_history[]
   business_household                                                              business_household[]
