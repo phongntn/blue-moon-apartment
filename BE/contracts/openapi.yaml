@@ -1792,6 +1792,149 @@ paths:
                             schema: { $ref: "#/components/schemas/Error" }
                 "500": { $ref: "#/components/responses/InternalError" }
 
+    /facilities:
+        get:
+            operationId: listFacilities
+            tags: [Facilities]
+            summary: Danh sách thiết bị và trạng thái hiện tại
+            description: >-
+                ADMIN, TECHNICIAN và HOMEOWNER. Chủ nhà chỉ thấy trạng thái, `lastChange` là null.
+            parameters:
+                - name: status
+                  in: query
+                  schema: { $ref: "#/components/schemas/FacilityStatus" }
+                - name: type
+                  in: query
+                  schema: { $ref: "#/components/schemas/FacilityType" }
+            responses:
+                "200":
+                    description: Theo mã thiết bị
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/Facility" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+        post:
+            operationId: createFacility
+            tags: [Facilities]
+            summary: Admin thêm thiết bị
+            description: >-
+                Ghi kèm dòng lịch sử đầu tiên với trạng thái ban đầu (mặc định OPERATIONAL).
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [code, name, type, location]
+                            properties:
+                                code: { type: string, pattern: "^[A-Z0-9][A-Z0-9_-]{1,49}$", example: CAM-01 }
+                                name: { type: string, maxLength: 150 }
+                                type: { $ref: "#/components/schemas/FacilityType" }
+                                location: { type: string, maxLength: 500 }
+                                installedOn: { type: [string, "null"], format: date }
+                                status: { $ref: "#/components/schemas/FacilityStatus" }
+                                note: { type: [string, "null"], maxLength: 1000 }
+            responses:
+                "201":
+                    description: Thiết bị mới
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/FacilityResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "409":
+                    description: >-
+                        FACILITY_CODE_USED
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /facilities/{facilityId}:
+        get:
+            operationId: getFacility
+            tags: [Facilities]
+            summary: Chi tiết thiết bị kèm lịch sử trạng thái
+            description: >-
+                `history` mới nhất trước; null với HOMEOWNER.
+            parameters:
+                - name: facilityId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            responses:
+                "200":
+                    description: Thiết bị
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/FacilityResponse" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: >-
+                        FACILITY_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /facilities/{facilityId}/status:
+        post:
+            operationId: changeFacilityStatus
+            tags: [Facilities]
+            summary: Cập nhật trạng thái thiết bị
+            description: >-
+                ADMIN hoặc TECHNICIAN. `expectedStatus` là trạng thái người cập nhật đang thấy; nếu đã khác trả
+                `409 STATUS_CHANGED`. Gửi lại đúng thay đổi vừa làm trả `200` và không ghi thêm lịch sử.
+            parameters:
+                - name: facilityId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [status, expectedStatus]
+                            properties:
+                                status: { $ref: "#/components/schemas/FacilityStatus" }
+                                expectedStatus: { $ref: "#/components/schemas/FacilityStatus" }
+                                note: { type: [string, "null"], maxLength: 1000, description: Bắt buộc khi sang BROKEN hoặc OUT_OF_SERVICE }
+            responses:
+                "200":
+                    description: Thiết bị sau khi cập nhật
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/FacilityResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: >-
+                        FACILITY_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "409":
+                    description: >-
+                        STATUS_CHANGED; SAME_STATUS khi trạng thái mới trùng trạng thái hiện tại.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
 components:
     securitySchemes:
         bearerAuth:
@@ -2339,6 +2482,56 @@ components:
             required: [data]
             properties:
                 data: { $ref: "#/components/schemas/Announcement" }
+
+        FacilityStatus:
+            type: string
+            enum: [OPERATIONAL, MAINTENANCE, BROKEN, OUT_OF_SERVICE]
+
+        FacilityType:
+            type: string
+            enum: [ELEVATOR, WATER_PUMP, GENERATOR, FIRE_SAFETY, CAMERA, LIGHTING, OTHER]
+
+        FacilityStatusChange:
+            type: object
+            required: [id, previousStatus, newStatus, changedAt, note, changedBy]
+            properties:
+                id: { type: string }
+                previousStatus: { type: [string, "null"] }
+                newStatus: { $ref: "#/components/schemas/FacilityStatus" }
+                changedAt: { type: string, format: date-time }
+                note: { type: [string, "null"] }
+                changedBy:
+                    type: object
+                    properties:
+                        id: { type: string }
+                        displayName: { type: string }
+                        role: { type: string }
+
+        Facility:
+            type: object
+            required: [id, code, name, type, location, status, installedOn, statusChangedAt, lastChange]
+            properties:
+                id: { type: string }
+                code: { type: string }
+                name: { type: string }
+                type: { $ref: "#/components/schemas/FacilityType" }
+                location: { type: string }
+                status: { $ref: "#/components/schemas/FacilityStatus" }
+                installedOn: { type: [string, "null"], format: date }
+                statusChangedAt: { type: [string, "null"], format: date-time }
+                lastChange:
+                    description: Lần đổi gần nhất; null với HOMEOWNER.
+                    oneOf: [{ $ref: "#/components/schemas/FacilityStatusChange" }, { type: "null" }]
+                history:
+                    description: Chỉ có ở chi tiết; null với HOMEOWNER.
+                    type: [array, "null"]
+                    items: { $ref: "#/components/schemas/FacilityStatusChange" }
+
+        FacilityResponse:
+            type: object
+            required: [data]
+            properties:
+                data: { $ref: "#/components/schemas/Facility" }
 
         Error:
             type: object
