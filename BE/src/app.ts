@@ -4,7 +4,9 @@ import { createApartmentRouter } from "./routes/apartment.routes.ts";
 import { getHealth } from "./controllers/health.controller.ts";
 import { handleRequestError } from "./middleware/error-handler.ts";
 import { createAuthRouter } from "./routes/auth.routes.ts";
+import { createFeeRouter } from "./routes/fee.routes.ts";
 import { createResidencyRouter } from "./routes/residency.routes.ts";
+import { createUtilityReadingRouter } from "./routes/utility-reading.routes.ts";
 import { createAuthService } from "./services/auth.service.ts";
 
 export function createApp(signingKey: Uint8Array) {
@@ -16,6 +18,8 @@ export function createApp(signingKey: Uint8Array) {
     app.use("/api/v1", createAccountRouter(authService));
     app.use("/api/v1", createApartmentRouter(authService));
     app.use("/api/v1", createResidencyRouter(authService));
+    app.use("/api/v1", createFeeRouter(authService));
+    app.use("/api/v1", createUtilityReadingRouter(authService));
     app.use(handleRequestError);
 
     return app;
