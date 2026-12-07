@@ -48,6 +48,14 @@ Các path trong bảng tính từ `/api/v1`.
 | `GET /facilities`, `GET /facilities/{facilityId}` | `ADMIN`, `TECHNICIAN`; `HOMEOWNER` chỉ xem trạng thái | `200`, thiết bị, lần đổi gần nhất và lịch sử. |
 | `POST /facilities` | `ADMIN` | `201`, thêm thiết bị. |
 | `POST /facilities/{facilityId}/status` | `ADMIN`, `TECHNICIAN` | `200`, trạng thái mới kèm dòng lịch sử. |
+| `POST /parking-registrations` | `HOMEOWNER` với căn đang sở hữu | `201`, đăng ký gửi xe tháng `PENDING`. |
+| `GET /parking-registrations` | `ADMIN` xem tất cả; `HOMEOWNER` xem đăng ký của mình | `200`, kèm các vé tháng đã cấp. |
+| `POST /parking-registrations/{registrationId}/review` | `ADMIN` | `200`, duyệt hoặc từ chối. |
+| `POST /parking-registrations/{registrationId}/monthly-passes` | `ADMIN` | `201` cấp vé tháng; cấp lại cùng tháng trả `200`. |
+| `GET /parking-areas` | `ADMIN`, `GUARD`, `HOMEOWNER` | `200`, sức chứa, số xe đang gửi, số chỗ trống. |
+| `GET /parking-sessions` | `ADMIN`, `GUARD` | `200`, lượt gửi theo `open`, `areaId`, `licensePlate`. |
+| `POST /parking-sessions/check-in` | `ADMIN`, `GUARD` | `201`, lượt gửi mới. |
+| `POST /parking-sessions/{sessionId}/check-out` | `ADMIN`, `GUARD` | `200`, kết thúc lượt gửi và số tiền thu. |
 
 ## Đăng nhập và đọc dữ liệu
 
@@ -184,6 +192,15 @@ Trong dữ liệu cư trú, `id` là ID lần cư trú, còn `resident.id` là I
 - Admin và kỹ thuật viên thấy ai đổi, lúc nào, ghi chú gì (`lastChange`, `history`). Chủ nhà chỉ thấy thiết bị có đang hoạt động không.
 - Mỗi lần cập nhật gửi `expectedStatus` là trạng thái đang hiển thị. Hai người cùng cập nhật từ một trạng thái cũ thì người sau nhận `409 STATUS_CHANGED` và phải tải lại. Gửi lại đúng thay đổi vừa làm trả `200`.
 - Trạng thái hiện tại chỉ đổi qua một dòng lịch sử; database từ chối dòng lịch sử không bắt đầu từ trạng thái hiện tại.
+
+## Gửi xe
+
+- Vai trò mới `GUARD` (bảo vệ), tài khoản mẫu `baove`. Bảo vệ chỉ dùng API xe vào, xe ra, lượt gửi và khu đỗ.
+- Biển số được chuẩn hóa: viết hoa, bỏ khoảng trắng, dấu chấm, dấu gạch. `30a-123.45` và `30A12345` là cùng một xe.
+- Vé tháng: chủ nhà đăng ký xe cho căn đang sở hữu → Admin duyệt (từ chối phải có lý do) → Admin cấp vé theo tháng (`period: "YYYY-MM"`). Vé có hiệu lực trọn tháng theo giờ Việt Nam. Chưa nối vé tháng vào hóa đơn.
+- Xe vào: bảo vệ chọn khu (`areaId`), nhập biển số, ô đỗ nếu biết. Backend tự chọn vé: còn vé tháng hợp lệ thì `MONTHLY`, không thì vé lượt theo loại xe. Xe lần đầu vào phải gửi `vehicleType`. Khu chỉ nhận đúng loại xe. Xe chưa ra thì không vào lại được (`VEHICLE_ALREADY_INSIDE`). Khu đầy trả `AREA_FULL`; số xe trong khu tính cả xe không ghi ô đỗ.
+- Xe ra: gọi theo `sessionId` (tìm bằng `GET /parking-sessions?open=true&licensePlate=...`). Vé tháng còn hiệu lực lúc ra thì miễn phí. Vé lượt, hoặc vé tháng hết hạn trong lúc gửi, thu một lượt: ô tô 30.000, xe máy 5.000, tiền mặt, có số phiếu `PX-...`. Gọi lại xe ra cho lượt đã ra trả cùng kết quả, không thu lần hai.
+- Hai xe tranh chỗ cuối cùng được xử lý lần lượt: một xe vào, xe kia nhận `AREA_FULL`.
 
 ### Đánh dấu trường lỗi
 

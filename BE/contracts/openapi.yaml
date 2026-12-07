@@ -1935,6 +1935,313 @@ paths:
                             schema: { $ref: "#/components/schemas/Error" }
                 "500": { $ref: "#/components/responses/InternalError" }
 
+    /parking-registrations:
+        post:
+            operationId: registerVehicle
+            tags: [Parking]
+            summary: Chủ nhà đăng ký gửi xe tháng
+            description: >-
+                Chỉ HOMEOWNER, cho căn đang sở hữu. Biển số được viết hoa và bỏ khoảng trắng, dấu chấm, dấu gạch
+                (`30a-123.45` thành `30A12345`). Một xe chỉ có một đăng ký đang chờ hoặc đã duyệt.
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [apartmentId, licensePlate, vehicleType, requestedStartDate]
+                            properties:
+                                apartmentId: { $ref: "#/components/schemas/BlueMoonId" }
+                                licensePlate: { type: string, example: 30A-123.45 }
+                                vehicleType: { $ref: "#/components/schemas/VehicleType" }
+                                brand: { type: [string, "null"], maxLength: 100 }
+                                color: { type: [string, "null"], maxLength: 50 }
+                                requestedStartDate: { type: string, format: date, description: Không trước hôm nay }
+            responses:
+                "201":
+                    description: Đăng ký PENDING
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data: { $ref: "#/components/schemas/ParkingRegistration" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "409":
+                    description: >-
+                        REGISTRATION_EXISTS; VEHICLE_TYPE_MISMATCH khi biển số đã ghi với loại xe khác.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+        get:
+            operationId: listParkingRegistrations
+            tags: [Parking]
+            summary: Danh sách đăng ký gửi xe
+            description: >-
+                ADMIN xem tất cả; HOMEOWNER xem đăng ký mình đã gửi.
+            parameters:
+                - name: status
+                  in: query
+                  schema: { type: string, enum: [PENDING, APPROVED, REJECTED, CANCELLED, ENDED] }
+            responses:
+                "200":
+                    description: Danh sách
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/ParkingRegistration" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /parking-registrations/{registrationId}/review:
+        post:
+            operationId: reviewParkingRegistration
+            tags: [Parking]
+            summary: Admin duyệt hoặc từ chối đăng ký
+            description: >-
+                Chỉ ADMIN. Gửi lại cùng quyết định trả `200`.
+            parameters:
+                - name: registrationId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [decision]
+                            properties:
+                                decision: { type: string, enum: [APPROVED, REJECTED] }
+                                note: { type: [string, "null"], maxLength: 500, description: Bắt buộc khi REJECTED }
+            responses:
+                "200":
+                    description: Đăng ký sau khi duyệt
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data: { $ref: "#/components/schemas/ParkingRegistration" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: >-
+                        REGISTRATION_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "409":
+                    description: >-
+                        REGISTRATION_NOT_PENDING
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /parking-registrations/{registrationId}/monthly-passes:
+        post:
+            operationId: issueMonthlyPass
+            tags: [Parking]
+            summary: Admin cấp vé tháng
+            description: >-
+                Chỉ ADMIN, với đăng ký APPROVED. Vé có hiệu lực từ 00:00 ngày 1 tới 00:00 ngày 1 tháng sau, giờ Việt Nam.
+                Mỗi tháng một vé; cấp lại cùng tháng trả `200` và không tạo thêm.
+            parameters:
+                - name: registrationId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [period]
+                            properties:
+                                period: { type: string, pattern: "^\\d{4}-(0[1-9]|1[0-2])$", example: "2026-12" }
+            responses:
+                "201":
+                    description: Đã cấp vé mới
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data: { $ref: "#/components/schemas/ParkingRegistration" }
+                "200":
+                    description: Vé tháng này đã có
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data: { $ref: "#/components/schemas/ParkingRegistration" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: >-
+                        REGISTRATION_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "409":
+                    description: >-
+                        REGISTRATION_NOT_APPROVED
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /parking-areas:
+        get:
+            operationId: listParkingAreas
+            tags: [Parking]
+            summary: Khu đỗ và số chỗ còn trống
+            description: >-
+                ADMIN, GUARD, HOMEOWNER. `occupied` đếm mọi lượt gửi chưa ra, kể cả xe chưa ghi ô đỗ.
+            responses:
+                "200":
+                    description: Danh sách
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/ParkingArea" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /parking-sessions:
+        get:
+            operationId: listParkingSessions
+            tags: [Parking]
+            summary: Lượt gửi xe
+            description: >-
+                ADMIN, GUARD. Tối đa 200 lượt mới nhất.
+            parameters:
+                - name: open
+                  in: query
+                  schema: { type: string, enum: ["true", "false"] }
+                - name: areaId
+                  in: query
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+                - name: licensePlate
+                  in: query
+                  schema: { type: string }
+            responses:
+                "200":
+                    description: Danh sách
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/ParkingSession" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /parking-sessions/check-in:
+        post:
+            operationId: checkInVehicle
+            tags: [Parking]
+            summary: Ghi nhận xe vào
+            description: >-
+                ADMIN, GUARD. Xe có vé tháng còn hiệu lực nhận vé MONTHLY, xe khác nhận vé lượt theo loại xe. Xe lần
+                đầu vào cần `vehicleType`. Các lượt vào cùng khu được xử lý lần lượt nên không vượt sức chứa.
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [licensePlate, areaId]
+                            properties:
+                                licensePlate: { type: string }
+                                areaId: { $ref: "#/components/schemas/BlueMoonId" }
+                                vehicleType: { $ref: "#/components/schemas/VehicleType" }
+                                spaceCode: { type: [string, "null"], description: Ô đỗ nếu biết, ví dụ C01 }
+            responses:
+                "201":
+                    description: Lượt gửi mới
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data: { $ref: "#/components/schemas/ParkingSession" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "409":
+                    description: >-
+                        VEHICLE_ALREADY_INSIDE; AREA_FULL; WRONG_AREA; AREA_CLOSED; AREA_NOT_FOUND; SPACE_UNAVAILABLE.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /parking-sessions/{sessionId}/check-out:
+        post:
+            operationId: checkOutVehicle
+            tags: [Parking]
+            summary: Ghi nhận xe ra và thu phí
+            description: >-
+                ADMIN, GUARD. Vé tháng còn hiệu lực lúc ra thì miễn phí; hết hạn trong lúc gửi hoặc vé lượt thì thu một
+                lượt tiền mặt. Giải phóng ô đỗ. Gọi lại với lượt đã ra trả `200` cùng kết quả, không thu thêm.
+            parameters:
+                - name: sessionId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            responses:
+                "200":
+                    description: Lượt gửi đã kết thúc
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data: { $ref: "#/components/schemas/ParkingSession" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: >-
+                        SESSION_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
 components:
     securitySchemes:
         bearerAuth:
@@ -2532,6 +2839,80 @@ components:
             required: [data]
             properties:
                 data: { $ref: "#/components/schemas/Facility" }
+
+        VehicleType:
+            type: string
+            enum: [CAR, MOTORBIKE]
+
+        ParkingRegistration:
+            type: object
+            required: [id, status, apartmentId, apartmentNumber, vehicle, requestedStartDate, submittedAt, reviewedAt, reviewNote, monthlyPasses]
+            properties:
+                id: { type: string }
+                status: { type: string, enum: [PENDING, APPROVED, REJECTED, CANCELLED, ENDED] }
+                apartmentId: { type: string }
+                apartmentNumber: { type: string }
+                vehicle:
+                    type: object
+                    properties:
+                        licensePlate: { type: string, example: 30A12345 }
+                        vehicleType: { $ref: "#/components/schemas/VehicleType" }
+                        brand: { type: [string, "null"] }
+                        color: { type: [string, "null"] }
+                requestedStartDate: { type: string, format: date }
+                submittedAt: { type: string, format: date-time }
+                reviewedAt: { type: [string, "null"], format: date-time }
+                reviewNote: { type: [string, "null"] }
+                monthlyPasses:
+                    type: array
+                    items:
+                        type: object
+                        properties:
+                            id: { type: string }
+                            passNumber: { type: string, example: VT-202612-000001 }
+                            validFrom: { type: string, format: date-time }
+                            validUntil: { type: string, format: date-time }
+                            status: { type: string, enum: [ACTIVE, SUSPENDED, CANCELLED] }
+
+        ParkingArea:
+            type: object
+            required: [id, code, name, floor, vehicleType, status, capacity, occupied, available]
+            properties:
+                id: { type: string }
+                code: { type: string }
+                name: { type: string }
+                floor: { type: string }
+                vehicleType: { $ref: "#/components/schemas/VehicleType" }
+                status: { type: string, enum: [ACTIVE, CLOSED, MAINTENANCE] }
+                capacity: { type: integer }
+                occupied: { type: integer }
+                available: { type: integer }
+
+        ParkingSession:
+            type: object
+            required: [id, licensePlate, vehicleType, areaId, areaCode, spaceCode, ticket, monthlyPass, entryTime, exitTime, fee, collectedAmount, receiptNumber]
+            properties:
+                id: { type: string }
+                licensePlate: { type: string }
+                vehicleType: { $ref: "#/components/schemas/VehicleType" }
+                areaId: { type: string }
+                areaCode: { type: string }
+                spaceCode: { type: [string, "null"] }
+                ticket:
+                    type: object
+                    properties:
+                        code: { type: string, enum: [MONTHLY, TRIP_CAR, TRIP_MOTORBIKE] }
+                        name: { type: string }
+                monthlyPass:
+                    type: [object, "null"]
+                    properties:
+                        passNumber: { type: string }
+                        validUntil: { type: string, format: date-time }
+                entryTime: { type: string, format: date-time }
+                exitTime: { type: [string, "null"], format: date-time }
+                fee: { type: [string, "null"], description: Đồng; null khi xe chưa ra }
+                collectedAmount: { type: [string, "null"] }
+                receiptNumber: { type: [string, "null"], description: Có khi thu tiền, ví dụ PX-000002 }
 
         Error:
             type: object
