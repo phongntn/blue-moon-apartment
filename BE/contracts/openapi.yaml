@@ -1357,6 +1357,441 @@ paths:
                             schema: { $ref: "#/components/schemas/Error" }
                 "500": { $ref: "#/components/responses/InternalError" }
 
+    /request-categories:
+        get:
+            operationId: listRequestCategories
+            tags: [Feedback]
+            summary: Danh mục phản ánh đang dùng
+            responses:
+                "200":
+                    description: Danh sách
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/RequestCategory" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /service-requests:
+        post:
+            operationId: submitServiceRequest
+            tags: [Feedback]
+            summary: Chủ nhà gửi phản ánh
+            description: >-
+                Chỉ HOMEOWNER, cho căn đang sở hữu; căn khác trả `403 APARTMENT_NOT_OWNED`. Chưa hỗ trợ đính kèm ảnh.
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [apartmentId, categoryId, title, description]
+                            properties:
+                                apartmentId: { $ref: "#/components/schemas/BlueMoonId" }
+                                categoryId: { $ref: "#/components/schemas/BlueMoonId" }
+                                title: { type: string, maxLength: 250 }
+                                description: { type: string, maxLength: 4000 }
+            responses:
+                "201":
+                    description: Phản ánh mới ở trạng thái NEW
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/ServiceRequestResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+                "409":
+                    description: >-
+                        CATEGORY_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+        get:
+            operationId: listServiceRequests
+            tags: [Feedback]
+            summary: Danh sách phản ánh
+            description: >-
+                ADMIN xem tất cả (hộp thư). HOMEOWNER chỉ xem phản ánh mình đã gửi.
+            parameters:
+                - name: status
+                  in: query
+                  schema: { $ref: "#/components/schemas/RequestStatus" }
+                - name: categoryId
+                  in: query
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+                - name: apartmentId
+                  in: query
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            responses:
+                "200":
+                    description: Danh sách
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/ServiceRequestSummary" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /service-requests/{requestId}:
+        get:
+            operationId: getServiceRequest
+            tags: [Feedback]
+            summary: Chi tiết phản ánh kèm dòng thời gian
+            parameters:
+                - name: requestId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            responses:
+                "200":
+                    description: Phản ánh
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/ServiceRequestResponse" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: >-
+                        REQUEST_NOT_FOUND, kể cả khi phản ánh thuộc người khác
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /service-requests/{requestId}/status:
+        post:
+            operationId: changeServiceRequestStatus
+            tags: [Feedback]
+            summary: Đổi trạng thái phản ánh
+            description: >-
+                ADMIN: NEW → IN_PROGRESS hoặc REJECTED; IN_PROGRESS → RESOLVED hoặc REJECTED. HOMEOWNER: NEW → CANCELLED với phản ánh của mình. Gửi lại đúng thay đổi vừa làm trả `200` và không ghi thêm lịch sử.
+            parameters:
+                - name: requestId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [status, expectedStatus]
+                            properties:
+                                status: { $ref: "#/components/schemas/RequestStatus" }
+                                expectedStatus:
+                                    $ref: "#/components/schemas/RequestStatus"
+                                    description: Trạng thái người dùng đang thấy khi bấm nút
+                                note: { type: [string, "null"], maxLength: 2000, description: Bắt buộc khi chuyển sang RESOLVED hoặc REJECTED }
+            responses:
+                "200":
+                    description: Phản ánh sau khi đổi
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/ServiceRequestResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: >-
+                        REQUEST_NOT_FOUND, kể cả khi phản ánh thuộc người khác
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "409":
+                    description: >-
+                        STATUS_CHANGED khi trạng thái đã khác `expectedStatus`; TRANSITION_NOT_ALLOWED khi vai trò không được chuyển như vậy.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /service-requests/{requestId}/replies:
+        post:
+            operationId: replyServiceRequest
+            tags: [Feedback]
+            summary: Admin trả lời phản ánh
+            description: >-
+                Chỉ ADMIN, khi phản ánh chưa đóng. Không đổi trạng thái.
+            parameters:
+                - name: requestId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [content]
+                            properties:
+                                content: { type: string, maxLength: 2000 }
+            responses:
+                "201":
+                    description: Phản ánh kèm câu trả lời mới
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/ServiceRequestResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: >-
+                        REQUEST_NOT_FOUND, kể cả khi phản ánh thuộc người khác
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "409":
+                    description: >-
+                        REQUEST_CLOSED
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /announcements:
+        get:
+            operationId: listAnnouncements
+            tags: [Announcements]
+            summary: Danh sách thông báo
+            description: >-
+                ADMIN xem mọi thông báo, lọc được theo status. HOMEOWNER chỉ thấy thông báo PUBLISHED, chưa hết hạn, gửi cả tòa hoặc gửi căn đang sở hữu.
+            parameters:
+                - name: status
+                  in: query
+                  schema: { type: string, enum: [DRAFT, PUBLISHED, ARCHIVED] }
+            responses:
+                "200":
+                    description: Danh sách
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/Announcement" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+        post:
+            operationId: createAnnouncement
+            tags: [Announcements]
+            summary: Admin tạo thông báo
+            description: >-
+                `publish: true` đăng ngay; mặc định lưu nháp.
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [title, content, audience]
+                            properties:
+                                title: { type: string, maxLength: 250 }
+                                content: { type: string, maxLength: 10000 }
+                                audience: { type: string, enum: [ALL, APARTMENTS] }
+                                apartmentIds:
+                                    type: array
+                                    description: Bắt buộc khi audience là APARTMENTS, không gửi khi ALL
+                                    maxItems: 500
+                                    items: { $ref: "#/components/schemas/BlueMoonId" }
+                                expiresAt: { type: [string, "null"], format: date-time }
+                                publish: { type: boolean, default: false }
+            responses:
+                "201":
+                    description: Thông báo
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/AnnouncementResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /announcements/{announcementId}:
+        get:
+            operationId: getAnnouncement
+            tags: [Announcements]
+            summary: Chi tiết thông báo
+            parameters:
+                - name: announcementId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            responses:
+                "200":
+                    description: Thông báo
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/AnnouncementResponse" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: >-
+                        ANNOUNCEMENT_NOT_FOUND, kể cả khi chủ nhà không thuộc phạm vi nhận
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+        put:
+            operationId: editAnnouncementDraft
+            tags: [Announcements]
+            summary: Sửa nháp thông báo
+            description: >-
+                Chỉ ADMIN, chỉ khi DRAFT. Gửi lại toàn bộ nội dung.
+            parameters:
+                - name: announcementId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [title, content, audience]
+                            properties:
+                                title: { type: string, maxLength: 250 }
+                                content: { type: string, maxLength: 10000 }
+                                audience: { type: string, enum: [ALL, APARTMENTS] }
+                                apartmentIds:
+                                    type: array
+                                    description: Bắt buộc khi audience là APARTMENTS, không gửi khi ALL
+                                    maxItems: 500
+                                    items: { $ref: "#/components/schemas/BlueMoonId" }
+                                expiresAt: { type: [string, "null"], format: date-time }
+            responses:
+                "200":
+                    description: Thông báo
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/AnnouncementResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: >-
+                        ANNOUNCEMENT_NOT_FOUND, kể cả khi chủ nhà không thuộc phạm vi nhận
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "409":
+                    description: >-
+                        ANNOUNCEMENT_NOT_DRAFT
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /announcements/{announcementId}/publish:
+        post:
+            operationId: publishAnnouncement
+            tags: [Announcements]
+            summary: Đăng thông báo nháp
+            description: >-
+                Chỉ ADMIN. Đăng lại thông báo đã đăng trả `200`.
+            parameters:
+                - name: announcementId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            responses:
+                "200":
+                    description: Thông báo
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/AnnouncementResponse" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: >-
+                        ANNOUNCEMENT_NOT_FOUND, kể cả khi chủ nhà không thuộc phạm vi nhận
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "409":
+                    description: >-
+                        ANNOUNCEMENT_NOT_DRAFT khi đã lưu trữ; ANNOUNCEMENT_EXPIRED khi giờ hết hạn đã qua.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /announcements/{announcementId}/archive:
+        post:
+            operationId: archiveAnnouncement
+            tags: [Announcements]
+            summary: Lưu trữ thông báo
+            description: >-
+                Chỉ ADMIN. Chủ nhà không còn thấy thông báo. Gửi lại trả `200`.
+            parameters:
+                - name: announcementId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            responses:
+                "200":
+                    description: Thông báo
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/AnnouncementResponse" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: >-
+                        ANNOUNCEMENT_NOT_FOUND, kể cả khi chủ nhà không thuộc phạm vi nhận
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /announcements/{announcementId}/read:
+        post:
+            operationId: readAnnouncement
+            tags: [Announcements]
+            summary: Chủ nhà đánh dấu đã đọc
+            description: >-
+                Chỉ HOMEOWNER. Giữ thời điểm đọc lần đầu.
+            parameters:
+                - name: announcementId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            responses:
+                "200":
+                    description: Thông báo
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/AnnouncementResponse" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: >-
+                        ANNOUNCEMENT_NOT_FOUND, kể cả khi chủ nhà không thuộc phạm vi nhận
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
 components:
     securitySchemes:
         bearerAuth:
@@ -1801,6 +2236,109 @@ components:
             required: [data]
             properties:
                 data: { $ref: "#/components/schemas/Payment" }
+
+        RequestStatus:
+            type: string
+            enum: [NEW, IN_PROGRESS, RESOLVED, REJECTED, CANCELLED]
+
+        RequestCategory:
+            type: object
+            required: [id, code, name, description]
+            properties:
+                id: { type: string }
+                code: { type: string, example: MAINTENANCE }
+                name: { type: string }
+                description: { type: [string, "null"] }
+
+        ServiceRequestSummary:
+            type: object
+            required: [id, requestNumber, title, status, category, apartmentId, apartmentNumber, submittedBy, submittedAt, lastUpdatedAt, closedAt]
+            properties:
+                id: { type: string }
+                requestNumber: { type: string, example: PA-000001 }
+                title: { type: string }
+                status: { $ref: "#/components/schemas/RequestStatus" }
+                category:
+                    type: object
+                    properties:
+                        id: { type: string }
+                        code: { type: string }
+                        name: { type: string }
+                apartmentId: { type: [string, "null"] }
+                apartmentNumber: { type: [string, "null"] }
+                submittedBy:
+                    type: object
+                    properties:
+                        id: { type: string }
+                        displayName: { type: string }
+                submittedAt: { type: string, format: date-time }
+                lastUpdatedAt: { type: string, format: date-time, description: Lần ghi lịch sử gần nhất }
+                closedAt: { type: [string, "null"], format: date-time }
+
+        ServiceRequest:
+            allOf:
+                - $ref: "#/components/schemas/ServiceRequestSummary"
+                - type: object
+                  required: [description, history]
+                  properties:
+                      description: { type: string }
+                      history:
+                          type: array
+                          items:
+                              type: object
+                              required: [id, action, previousStatus, newStatus, content, recordedAt, recordedBy]
+                              properties:
+                                  id: { type: string }
+                                  action: { type: string, enum: [SUBMITTED, STATUS_CHANGED, REPLIED] }
+                                  previousStatus: { type: [string, "null"] }
+                                  newStatus: { type: [string, "null"] }
+                                  content: { type: [string, "null"], description: Ghi chú khi đổi trạng thái hoặc câu trả lời }
+                                  recordedAt: { type: string, format: date-time }
+                                  recordedBy:
+                                      type: object
+                                      properties:
+                                          id: { type: string }
+                                          displayName: { type: string }
+                                          role: { type: string }
+
+        ServiceRequestResponse:
+            type: object
+            required: [data]
+            properties:
+                data: { $ref: "#/components/schemas/ServiceRequest" }
+
+        Announcement:
+            type: object
+            required: [id, title, content, status, audience, apartments, createdAt, publishedAt, publishedBy, expiresAt, readAt]
+            properties:
+                id: { type: string }
+                title: { type: string }
+                content: { type: string }
+                status: { type: string, enum: [DRAFT, PUBLISHED, ARCHIVED] }
+                audience: { type: string, enum: [ALL, APARTMENTS] }
+                apartments:
+                    type: [array, "null"]
+                    description: Danh sách căn nhận; chỉ trả cho ADMIN.
+                    items:
+                        type: object
+                        properties:
+                            id: { type: string }
+                            apartmentNumber: { type: string }
+                createdAt: { type: string, format: date-time }
+                publishedAt: { type: [string, "null"], format: date-time }
+                publishedBy:
+                    type: [object, "null"]
+                    properties:
+                        id: { type: string }
+                        displayName: { type: string }
+                expiresAt: { type: [string, "null"], format: date-time }
+                readAt: { type: [string, "null"], format: date-time, description: Lần đầu chủ nhà mở; null với ADMIN }
+
+        AnnouncementResponse:
+            type: object
+            required: [data]
+            properties:
+                data: { $ref: "#/components/schemas/Announcement" }
 
         Error:
             type: object

@@ -14,10 +14,11 @@ Blue Moon dùng PostgreSQL 18. Tên database local và schema ứng dụng đề
 | [Migration 006](../database/local-db/migrations/006_fee_rate_periods.sql) | Buộc đơn giá bắt đầu và kết thúc vào ngày 1, cấm các khoảng đơn giá của cùng loại phí chồng nhau. |
 | [Migration 007](../database/local-db/migrations/007_invoice_whole_vnd.sql) | Làm tròn `invoice_item.line_amount` đến đồng thay vì hai chữ số thập phân. |
 | [Migration 008](../database/local-db/migrations/008_payment_confirmation.sql) | Thêm người xác nhận hoặc từ chối giao dịch; giao dịch `SUCCEEDED` phải có mã chứng từ và người xác nhận. |
+| [Migration 009](../database/local-db/migrations/009_feedback_announcements.sql) | Ràng buộc trạng thái đóng của phản ánh và loại dòng lịch sử; thêm phạm vi nhận thông báo, bảng `announcement_apartment` và `announcement_read`. |
 | [Seed](../database/local-db/seed.sql) | Tạo tài khoản, căn hộ, gán chủ và cư trú mẫu để kiểm tra. |
 | [Prisma schema](../prisma/schema.prisma) | Ánh xạ các bảng để code TypeScript truy vấn qua Prisma Client. |
 
-Khi tạo một volume trống, Docker Compose chạy baseline → migration 002 → migration 003 → migration 004 → migration 005 → migration 006 → migration 007 → migration 008 → seed. Khi khởi động lại volume đã có dữ liệu, PostgreSQL dùng schema hiện có và bỏ qua các script khởi tạo. `npx prisma generate` tạo client TypeScript từ `prisma/schema.prisma`. Thay đổi cấu trúc PostgreSQL được áp bằng SQL. [Cấu hình Compose](../database/local-db/compose.yaml) · [Cấu hình Prisma](../prisma.config.ts)
+Khi tạo một volume trống, Docker Compose chạy baseline → migration 002 → migration 003 → migration 004 → migration 005 → migration 006 → migration 007 → migration 008 → migration 009 → seed. Khi khởi động lại volume đã có dữ liệu, PostgreSQL dùng schema hiện có và bỏ qua các script khởi tạo. `npx prisma generate` tạo client TypeScript từ `prisma/schema.prisma`. Thay đổi cấu trúc PostgreSQL được áp bằng SQL. [Cấu hình Compose](../database/local-db/compose.yaml) · [Cấu hình Prisma](../prisma.config.ts)
 
 Khi thêm một migration, cập nhật thứ tự khởi tạo trong Compose cho môi trường mới. Với volume đang dùng, sao lưu, xác nhận migration nào đã áp và chạy riêng migration còn thiếu trên từng môi trường. Kiểm tra cả trường hợp dựng mới và nâng schema từ dữ liệu đã có.
 
@@ -54,6 +55,12 @@ Backend chỉ tạo hóa đơn ở trạng thái `ISSUED` và lưu số lượng
 ## Thanh toán
 
 Mỗi `payment` có một hoặc nhiều `payment_allocation`, mỗi dòng trả một hóa đơn. `payment_reference` là mã client gửi để chống tạo trùng; `UNIQUE (payment_method, provider_reference)` chặn một mã chuyển khoản hoặc phiếu thu xác nhận hai giao dịch. Khi tạo giao dịch, backend khóa các hóa đơn theo thứ tự ID rồi kiểm tra số còn có thể trả, gồm cả khoản giữ của giao dịch `PENDING` chưa hết hạn. Khi xác nhận, backend khóa giao dịch, kiểm tra lại tổng đã thu không vượt tổng hóa đơn rồi chuyển `SUCCEEDED`. Giao dịch quá `expires_at` được ghi `EXPIRED` khi có thao tác chạm tới. [Transaction thanh toán](../src/repositories/payment.repository.ts)
+
+## Phản ánh và thông báo
+
+Phản ánh nằm ở `service_request`; mỗi thao tác thêm một dòng `request_history` với `action_type` là `SUBMITTED`, `STATUS_CHANGED` hoặc `REPLIED`. `current_status` luôn bằng `new_status` của dòng đổi trạng thái gần nhất vì cả hai được ghi trong cùng transaction sau khi khóa phản ánh. `closed_at` có giá trị đúng khi trạng thái là kết thúc. [Transaction phản ánh](../src/repositories/service-request.repository.ts)
+
+Thông báo dùng `announcement` với `audience`. Khi `audience = 'APARTMENTS'`, các căn nhận nằm ở `announcement_apartment`. Quyền xem tính theo căn đang sở hữu tại lúc đọc. `announcement_read` giữ lần đọc đầu của từng tài khoản. Bảng `alert` và `alert_recipient` dành cho cảnh báo hệ thống (đến hạn thanh toán, sự cố thiết bị, cháy) và chưa dùng ở đây. [Truy vấn thông báo](../src/repositories/announcement.repository.ts)
 
 ## Sử dụng volume local
 
