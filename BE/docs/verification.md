@@ -42,6 +42,10 @@ Health check cần trả `{"status":"ok","database":"connected"}`. Đặt biến
 | 21 | Phát hành kỳ đó, gửi lại cùng request, rồi gửi ba request phát hành kỳ 2026-08 cùng lúc. | `201` rồi `200` cùng `id`; ba request đồng thời chỉ tạo một hóa đơn `HD-202608-A102`. |
 | 22 | Sửa chỉ số điện 2026-07 của A102; thêm đơn giá điện mới; đọc lại hóa đơn 2026-07. | `409 READING_LOCKED`; tổng hóa đơn vẫn 1139000. |
 | 23 | Hùng và Lan gọi `GET /invoices`; Lan đọc chi tiết hóa đơn của A102. Sau đó chuyển A102 cho Lan và đọc lại bằng cả hai. | Trước chuyển: Hùng thấy, Lan nhận `404`. Sau chuyển: Lan đọc được hóa đơn cũ, Hùng nhận `404`. |
+| 24 | Tạo hai hóa đơn ISSUED: A (căn của Hùng) nợ 1.000.000, B nợ 600.000. Hùng tạo giao dịch `BANK_TRANSFER` trả A 1.000.000 và B 200.000. | `201 PENDING`. A và B vẫn còn nợ 1.000.000 và 600.000; `payableAmount` là 0 và 400.000. |
+| 25 | Gửi lại cùng request; gửi hai giao dịch 300.000 vào B cùng lúc. | Request lặp trả `200` cùng `id`. Hai giao dịch đồng thời: một `201`, một `409 ALLOCATION_REJECTED`. |
+| 26 | Admin xác nhận với `{"providerReference":"VCB-0001"}`, rồi gửi lại cùng request. | Hai lần đều `200 SUCCEEDED`. A còn nợ 0 (`PAID`), B còn 400.000 (`PARTIALLY_PAID`). |
+| 27 | Tạo giao dịch khác cho B và xác nhận bằng `VCB-0001`; sau đó từ chối giao dịch đó. | `409 PROVIDER_REFERENCE_USED`; từ chối trả `200 FAILED` và `payableAmount` của B trở lại 400.000. |
 
 Lấy ID tài khoản Lan từ `data.user.id` lúc đăng nhập. Xem [payload gán và chuyển chủ](api-guide.md#gán-và-chuyển-chủ-từ-desktop) để nhập đúng kiểu dữ liệu.
 
