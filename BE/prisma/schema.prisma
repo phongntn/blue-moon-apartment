@@ -315,6 +315,7 @@ model monthly_pass {
   parking_registration  parking_registration @relation(fields: [registration_id], references: [registration_id], onDelete: NoAction, onUpdate: NoAction)
   parking_session       parking_session[]
 
+  @@unique([registration_id, valid_from], map: "uq_pass_registration_month")
   @@index([registration_id], map: "ix_pass_registration")
 }
 
@@ -339,14 +340,15 @@ model ownership_assignment {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model parking_area {
-  parking_area_id BigInt            @id @default(autoincrement())
-  area_code       String            @unique @db.VarChar(50)
-  area_name       String            @db.VarChar(150)
-  floor_label     String            @db.VarChar(50)
-  capacity        Int
-  status          String            @default("ACTIVE") @db.VarChar(30)
-  parking_session parking_session[]
-  parking_space   parking_space[]
+  parking_area_id      BigInt            @id @default(autoincrement())
+  area_code            String            @unique @db.VarChar(50)
+  area_name            String            @db.VarChar(150)
+  floor_label          String            @db.VarChar(50)
+  capacity             Int
+  status               String            @default("ACTIVE") @db.VarChar(30)
+  allowed_vehicle_type String            @default("CAR") @db.VarChar(20)
+  parking_session      parking_session[]
+  parking_space        parking_space[]
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -599,6 +601,8 @@ model ticket_type {
   ticket_code     String            @unique @db.VarChar(50)
   ticket_name     String            @db.VarChar(100)
   description     String?
+  vehicle_type    String?           @db.VarChar(20)
+  trip_fee        Decimal?          @db.Decimal(18, 0)
   parking_session parking_session[]
 }
 

@@ -4,7 +4,7 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public;
 SET LOCAL search_path TO blue_moon, public;
 
 INSERT INTO role (role_code, role_name)
-VALUES ('ADMIN', 'Ban quản lý'), ('HOMEOWNER', 'Chủ nhà'), ('TECHNICIAN', 'Kỹ thuật viên')
+VALUES ('ADMIN', 'Ban quản lý'), ('HOMEOWNER', 'Chủ nhà'), ('TECHNICIAN', 'Kỹ thuật viên'), ('GUARD', 'Bảo vệ')
 ON CONFLICT (role_code) DO NOTHING;
 
 -- Mật khẩu fixture local. Database chỉ lưu bcrypt hash.
@@ -16,7 +16,8 @@ FROM (VALUES
     ('HOMEOWNER', 'hung', 'Hùng', 'hung@blue-moon.test', 'ACTIVE'),
     ('HOMEOWNER', 'lan', 'Lan', 'lan@blue-moon.test', 'ACTIVE'),
     ('HOMEOWNER', 'locked', 'Chủ nhà bị khóa', 'locked@blue-moon.test', 'LOCKED'),
-    ('TECHNICIAN', 'kythuat', 'Kỹ thuật viên mẫu', 'kythuat@blue-moon.test', 'ACTIVE')
+    ('TECHNICIAN', 'kythuat', 'Kỹ thuật viên mẫu', 'kythuat@blue-moon.test', 'ACTIVE'),
+    ('GUARD', 'baove', 'Bảo vệ mẫu', 'baove@blue-moon.test', 'ACTIVE')
 ) AS fixture(role_code, username, display_name, email, status)
 JOIN role r ON r.role_code = fixture.role_code
 ON CONFLICT DO NOTHING;
@@ -98,5 +99,25 @@ SELECT f.facility_id, u.account_id, NULL, 'OPERATIONAL', 'Nhập danh mục ban 
 FROM facility f
 JOIN user_account u ON u.username = 'admin'
 WHERE NOT EXISTS (SELECT 1 FROM facility_status_history h WHERE h.facility_id = f.facility_id);
+
+-- Gửi xe: loại vé, khu và ô đỗ mẫu. Khu ô tô chỉ có 2 chỗ để dễ thử trường hợp đầy.
+INSERT INTO ticket_type (ticket_code, ticket_name, vehicle_type, trip_fee)
+VALUES
+    ('MONTHLY', 'Vé tháng', NULL, NULL),
+    ('TRIP_CAR', 'Vé lượt ô tô', 'CAR', 30000),
+    ('TRIP_MOTORBIKE', 'Vé lượt xe máy', 'MOTORBIKE', 5000)
+ON CONFLICT (ticket_code) DO NOTHING;
+
+INSERT INTO parking_area (area_code, area_name, floor_label, capacity, allowed_vehicle_type)
+VALUES
+    ('B1-CAR', 'Hầm B1 - ô tô', 'B1', 2, 'CAR'),
+    ('B1-MOTO', 'Hầm B1 - xe máy', 'B1', 50, 'MOTORBIKE')
+ON CONFLICT (area_code) DO NOTHING;
+
+INSERT INTO parking_space (parking_area_id, space_code, allowed_vehicle_type, map_x, map_y)
+SELECT a.parking_area_id, fixture.space_code, 'CAR', fixture.map_x, fixture.map_y
+FROM (VALUES ('C01', 0, 0), ('C02', 5, 0)) AS fixture(space_code, map_x, map_y)
+JOIN parking_area a ON a.area_code = 'B1-CAR'
+ON CONFLICT (parking_area_id, space_code) DO NOTHING;
 
 COMMIT;
