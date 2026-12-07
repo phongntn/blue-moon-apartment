@@ -1,6 +1,6 @@
 # Tài liệu kỹ thuật Blue Moon Backend
 
-Bản backend hiện tại hỗ trợ đăng nhập, đọc hồ sơ tài khoản, tạo và khóa tài khoản chủ nhà, xem căn hộ theo quyền, gán và chuyển chủ, quản lý hồ sơ cư dân và các lần vào/ra ở. `/health` dùng để kiểm tra kết nối giữa Express và PostgreSQL.
+Bản backend hiện tại hỗ trợ đăng nhập, gia hạn và đăng xuất phiên, đọc hồ sơ tài khoản, tạo và khóa tài khoản chủ nhà, xem căn hộ theo quyền, gán và chuyển chủ, quản lý hồ sơ cư dân và các lần vào/ra ở. `/health` dùng để kiểm tra kết nối giữa Express và PostgreSQL.
 
 | Muốn làm gì | Đọc ở đâu |
 | --- | --- |
