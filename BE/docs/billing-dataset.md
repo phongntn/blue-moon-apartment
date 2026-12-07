@@ -36,3 +36,14 @@ Nhập theo thứ tự từ trên xuống bằng `POST /apartments/{id của A10
 Dòng 2 và 3 nằm hai bên mốc đổi giá 2026-07-01. Kỳ 2026-06 vẫn dùng 3.500, kỳ 2026-07 dùng 3.800.
 
 Sau khi nhập, `GET /apartments/{id của A102}/utility-readings` trả 8 dòng có cùng `consumption`, `charge.unitPrice` và `charge.amount` như bảng.
+
+## Hóa đơn kỳ 2026-07 của A102
+
+Phí quản lý mẫu là 7.000 đồng/m2 từ 2026-01-01. A102 rộng 65,00 m2. Sau khi nhập dòng 1–3 và 6–7 ở trên, bản xem trước và hóa đơn phát hành của kỳ 2026-07 phải có:
+
+| Dòng | Số lượng | Đơn giá | Thành tiền |
+| --- | --- | --- | --- |
+| Phí quản lý | 65.000 m2 | 7.000 | 455000 |
+| Tiền điện | 180.000 kWh | 3.800 | 684000 |
+| Tiền nước | 0.000 m3 | 18.000 | 0 |
+| **Tổng** | | | **1139000** |

@@ -989,6 +989,143 @@ paths:
                 "413": { $ref: "#/components/responses/PayloadTooLarge" }
                 "500": { $ref: "#/components/responses/InternalError" }
 
+    /apartments/{apartmentId}/invoice-preview:
+        get:
+            operationId: previewInvoice
+            tags: [Invoices]
+            summary: Xem trước hóa đơn của căn cho một kỳ
+            description: >-
+                Chỉ ADMIN. Tính từng dòng phí từ diện tích, chỉ số và đơn giá có hiệu lực ngày 1 của kỳ, không ghi dữ liệu.
+                `issuable` là false khi thiếu chỉ số hoặc đơn giá (`missing`) hoặc kỳ đã có hóa đơn (`issuedInvoiceId`).
+            parameters:
+                - $ref: "#/components/parameters/ResidencyApartmentId"
+                - name: period
+                  in: query
+                  required: true
+                  schema: { type: string, example: "2026-07" }
+            responses:
+                "200":
+                    description: Bản xem trước
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data: { $ref: "#/components/schemas/InvoicePreview" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404": { $ref: "#/components/responses/ResidencyApartmentNotFound" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /apartments/{apartmentId}/invoices:
+        post:
+            operationId: issueInvoice
+            tags: [Invoices]
+            summary: Phát hành hóa đơn của căn cho một kỳ
+            description: >-
+                Chỉ ADMIN. Tính lại các dòng như bản xem trước và lưu hóa đơn ISSUED cùng số lượng, đơn vị, đơn giá đã dùng.
+                Mỗi căn và kỳ có một hóa đơn với số `HD-YYYYMM-<mã căn>`. Phát hành lại cùng kỳ trả `200` với hóa đơn đã có.
+                `dueDate` mặc định là ngày 15 tháng sau kỳ, hoặc 15 ngày sau hôm nay nếu mốc đó đã qua.
+            parameters:
+                - $ref: "#/components/parameters/ResidencyApartmentId"
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [period]
+                            properties:
+                                period: { type: string, example: "2026-07" }
+                                dueDate: { type: string, format: date, example: "2026-08-15" }
+            responses:
+                "200":
+                    description: Kỳ này đã được phát hành, trả hóa đơn hiện có
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/InvoiceResponse" }
+                "201":
+                    description: Đã phát hành
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/InvoiceResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404": { $ref: "#/components/responses/ResidencyApartmentNotFound" }
+                "409":
+                    description: >-
+                        INVOICE_ALREADY_ISSUED khi kỳ đã có hóa đơn với hạn thanh toán khác;
+                        INVOICE_INPUT_MISSING khi thiếu chỉ số hoặc đơn giá, `fields[].field` là mã phí;
+                        NOTHING_TO_BILL khi không có loại phí nào áp dụng.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "413": { $ref: "#/components/responses/PayloadTooLarge" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /invoices:
+        get:
+            operationId: listInvoices
+            tags: [Invoices]
+            summary: Danh sách hóa đơn
+            description: >-
+                ADMIN xem mọi căn. HOMEOWNER xem hóa đơn của các căn đang được gán cho mình, gồm cả các kỳ trước khi nhận căn.
+            parameters:
+                - name: apartmentId
+                  in: query
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+                - name: period
+                  in: query
+                  schema: { type: string, example: "2026-07" }
+                - name: status
+                  in: query
+                  schema: { type: string, enum: [ISSUED, CANCELLED, DRAFT] }
+            responses:
+                "200":
+                    description: Hóa đơn, kỳ mới nhất trước
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/InvoiceSummary" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /invoices/{invoiceId}:
+        get:
+            operationId: getInvoice
+            tags: [Invoices]
+            summary: Chi tiết hóa đơn
+            parameters:
+                - name: invoiceId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            responses:
+                "200":
+                    description: Hóa đơn kèm các dòng phí
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/InvoiceResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: INVOICE_NOT_FOUND. Hóa đơn không tồn tại hoặc thuộc căn ngoài quyền xem.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
 components:
     securitySchemes:
         bearerAuth:
@@ -1306,6 +1443,81 @@ components:
             required: [data]
             properties:
                 data: { $ref: "#/components/schemas/UtilityReading" }
+
+        InvoiceLine:
+            type: object
+            required: [feeCode, description, quantity, unit, unitPrice, amount, utilityReadingId]
+            properties:
+                id: { type: string, description: Chỉ có ở hóa đơn đã lưu }
+                feeCode: { type: string, example: ELECTRICITY }
+                feeName: { type: string, example: Tiền điện }
+                description: { type: string }
+                quantity: { type: string, example: "180.000" }
+                unit: { type: string, example: kWh }
+                unitPrice: { type: string, example: "3800.0000" }
+                amount: { type: string, description: Đồng, số nguyên, example: "684000" }
+                utilityReadingId: { type: [string, "null"] }
+
+        InvoicePreview:
+            type: object
+            required: [apartmentId, apartmentNumber, period, invoiceNumber, issuedInvoiceId, issuable, missing, lines, totalAmount]
+            properties:
+                apartmentId: { type: string }
+                apartmentNumber: { type: string }
+                period: { type: string, example: "2026-07" }
+                invoiceNumber: { type: string, example: HD-202607-A102 }
+                issuedInvoiceId: { type: [string, "null"] }
+                issuable: { type: boolean }
+                missing:
+                    type: array
+                    items:
+                        type: object
+                        required: [feeCode, reason]
+                        properties:
+                            feeCode: { type: string }
+                            reason: { type: string, enum: [READING_MISSING, RATE_MISSING] }
+                lines:
+                    type: array
+                    items: { $ref: "#/components/schemas/InvoiceLine" }
+                totalAmount: { type: string, example: "1139000" }
+
+        InvoiceSummary:
+            type: object
+            required: [id, invoiceNumber, apartmentId, apartmentNumber, period, status, issuedAt, issuedBy, dueDate, totalAmount, paidAmount, outstandingAmount, paymentStatus]
+            properties:
+                id: { type: string }
+                invoiceNumber: { type: string }
+                apartmentId: { type: [string, "null"] }
+                apartmentNumber: { type: [string, "null"] }
+                period: { type: string }
+                status: { type: string, enum: [DRAFT, ISSUED, CANCELLED] }
+                issuedAt: { type: [string, "null"], format: date-time }
+                issuedBy:
+                    type: [object, "null"]
+                    properties:
+                        id: { type: string }
+                        displayName: { type: string }
+                dueDate: { type: string, format: date }
+                totalAmount: { type: string, example: "1139000" }
+                paidAmount: { type: string, example: "0" }
+                outstandingAmount: { type: string, example: "1139000" }
+                paymentStatus: { type: string, enum: [NOT_PAYABLE, UNPAID, PARTIALLY_PAID, PAID, OVERPAID] }
+
+        Invoice:
+            allOf:
+                - $ref: "#/components/schemas/InvoiceSummary"
+                - type: object
+                  required: [lines]
+                  properties:
+                      lines:
+                          type: array
+                          items: { $ref: "#/components/schemas/InvoiceLine" }
+
+        InvoiceResponse:
+            type: object
+            required: [data]
+            properties:
+                data: { $ref: "#/components/schemas/Invoice" }
 
         Error:
             type: object
