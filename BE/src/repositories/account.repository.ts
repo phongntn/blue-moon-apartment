@@ -20,13 +20,6 @@ export function findAccountForLogin(username: string) {
     });
 }
 
-export function findActiveAccountById(accountId: bigint) {
-    return prisma.user_account.findUnique({
-        where: { account_id: accountId, status: "ACTIVE" },
-        select: profileSelect,
-    });
-}
-
 type CreateHomeownerInput = {
     username: string;
     displayName: string;
@@ -61,6 +54,12 @@ export function lockHomeownerAccount(accountId: bigint) {
         await tx.user_account.updateMany({
             where: { ...homeowner, status: "ACTIVE" },
             data: { status: "LOCKED" },
+        });
+
+        // Sign the account out everywhere. Also covers a repeated lock request.
+        await tx.auth_session.updateMany({
+            where: { account_id: accountId, revoked_at: null, user_account: homeowner },
+            data: { revoked_at: new Date() },
         });
 
         return tx.user_account.findFirst({

@@ -36,23 +36,13 @@ paths:
                                 type: object
                                 required: [data]
                                 properties:
-                                    data:
-                                        type: object
-                                        required: [accessToken, expiresIn, user]
-                                        properties:
-                                            accessToken: { type: string }
-                                            expiresIn:
-                                                type: integer
-                                                description: Thời hạn token tính bằng giây
-                                                example: 900
-                                            user:
-                                                {
-                                                    $ref: "#/components/schemas/User",
-                                                }
+                                    data: { $ref: "#/components/schemas/SessionTokens" }
                             example:
                                 data:
                                     accessToken: example-token
                                     expiresIn: 900
+                                    refreshToken: 3q2-7wEXAMPLEexampleEXAMPLEexampleEXAMPLE12
+                                    refreshTokenExpiresAt: "2026-12-14T03:00:00.000Z"
                                     user:
                                         {
                                             id: "7",
@@ -67,6 +57,78 @@ paths:
                             schema: { $ref: "#/components/schemas/Error" }
                 "401":
                     description: INVALID_CREDENTIALS
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "413":
+                    description: PAYLOAD_TOO_LARGE. Body vượt 8 KB.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /auth/refresh:
+        post:
+            operationId: refreshSession
+            tags: [Auth]
+            summary: Gia hạn phiên bằng refresh token
+            description: >-
+                Đổi refresh token hiện tại lấy access token và refresh token mới.
+                Refresh token cũ hết hiệu lực ngay sau lần đổi thành công. Gửi lại
+                một refresh token đã đổi sẽ kết thúc cả phiên. Phiên hết hạn sau 7 ngày
+                không gia hạn và không kéo dài quá 30 ngày kể từ lúc đăng nhập.
+            security: []
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema: { $ref: "#/components/schemas/RefreshTokenRequest" }
+            responses:
+                "200":
+                    description: Gia hạn thành công
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data: { $ref: "#/components/schemas/SessionTokens" }
+                "400":
+                    description: INVALID_INPUT hoặc INVALID_JSON
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "401":
+                    description: INVALID_REFRESH_TOKEN. Token sai, đã dùng, phiên đã đăng xuất, hết hạn hoặc tài khoản không còn hoạt động.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "413":
+                    description: PAYLOAD_TOO_LARGE. Body vượt 8 KB.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /auth/logout:
+        post:
+            operationId: logout
+            tags: [Auth]
+            summary: Đăng xuất phiên hiện tại
+            description: >-
+                Thu hồi phiên chứa refresh token. Access token của phiên đó cũng hết hiệu lực ngay.
+                Gửi token không còn hiệu lực vẫn trả 204.
+            security: []
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema: { $ref: "#/components/schemas/RefreshTokenRequest" }
+            responses:
+                "204":
+                    description: Đã đăng xuất
+                "400":
+                    description: INVALID_INPUT hoặc INVALID_JSON
                     content:
                         application/json:
                             schema: { $ref: "#/components/schemas/Error" }
@@ -742,6 +804,30 @@ components:
             example: "52"
 
     schemas:
+        SessionTokens:
+            type: object
+            required: [accessToken, expiresIn, refreshToken, refreshTokenExpiresAt, user]
+            properties:
+                accessToken: { type: string }
+                expiresIn:
+                    type: integer
+                    description: Thời hạn access token tính bằng giây
+                    example: 900
+                refreshToken:
+                    type: string
+                    description: Chuỗi base64url 43 ký tự. Chỉ dùng cho /auth/refresh và /auth/logout.
+                refreshTokenExpiresAt:
+                    type: string
+                    format: date-time
+                    description: Thời điểm refresh token hết hạn nếu không được gia hạn
+                user: { $ref: "#/components/schemas/User" }
+
+        RefreshTokenRequest:
+            type: object
+            required: [refreshToken]
+            properties:
+                refreshToken: { type: string, pattern: "^[A-Za-z0-9_-]{43}$" }
+
         User:
             type: object
             required: [id, username, displayName, role]
@@ -933,7 +1019,7 @@ components:
                 application/json:
                     schema: { $ref: "#/components/schemas/Error" }
         Unauthorized:
-            description: Bearer token thiếu, hết hạn hoặc không hợp lệ.
+            description: Bearer token thiếu, hết hạn, không hợp lệ hoặc thuộc phiên đã đăng xuất.
             headers:
                 WWW-Authenticate:
                     schema: { type: string, example: Bearer }

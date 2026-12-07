@@ -8,7 +8,9 @@ Các path trong bảng tính từ `/api/v1`.
 
 | Method và path | Quyền | Kết quả chính |
 | --- | --- | --- |
-| `POST /auth/login` | Công khai | `200`, trả `accessToken`, `expiresIn` và `user` trong `data`. |
+| `POST /auth/login` | Công khai | `200`, trả `accessToken`, `expiresIn`, `refreshToken`, `refreshTokenExpiresAt` và `user` trong `data`. |
+| `POST /auth/refresh` | Công khai, cần `refreshToken` | `200`, trả cặp token mới cùng cấu trúc với login. Refresh token cũ hết hiệu lực. |
+| `POST /auth/logout` | Công khai, cần `refreshToken` | `204`, thu hồi phiên. Access token của phiên đó cũng hết hiệu lực. |
 | `GET /me` | Tài khoản có Bearer token hợp lệ | `200`, trả hồ sơ hiện tại trong `data`. |
 | `GET /apartments` | `ADMIN`, `HOMEOWNER` | `200`, trả danh sách theo phạm vi quyền hiện tại. Chủ nhà chưa có căn nhận `data: []`. |
 | `GET /apartments/{id}` | `ADMIN`, `HOMEOWNER` trong phạm vi căn được xem | `200`, trả chi tiết căn. |
@@ -24,7 +26,10 @@ Các path trong bảng tính từ `/api/v1`.
 ## Đăng nhập và đọc dữ liệu
 
 - Gửi `username` và `password` dưới dạng JSON khi đăng nhập. Backend bỏ khoảng trắng ở hai đầu và chuyển username thành chữ thường. Dùng `data.accessToken` cho header `Authorization: Bearer <accessToken>` trên các request được bảo vệ.
-- Access token có hạn `900` giây. Khi API trả `401 UNAUTHORIZED`, ứng dụng cần bỏ token cũ và đưa người dùng về đăng nhập. Bản hiện tại yêu cầu đăng nhập lại để lấy token mới.
+- Access token có hạn `900` giây. Lưu `refreshToken` ở nơi an toàn trên thiết bị, ví dụ `flutter_secure_storage`. Khi API trả `401 UNAUTHORIZED`, gửi `POST /auth/refresh` với `{"refreshToken":"<token>"}` để lấy cặp token mới, rồi gửi lại request vừa lỗi. Thay cả hai token bằng giá trị mới vì refresh token cũ không dùng lại được.
+- Phiên hết hạn sau 7 ngày không gia hạn và không kéo dài quá 30 ngày kể từ lúc đăng nhập. Khi refresh trả `401 INVALID_REFRESH_TOKEN`, xóa cả hai token và đưa người dùng về màn đăng nhập.
+- Nếu hai request cùng refresh bằng một token, chỉ request đầu thành công. Request sau bị coi là dùng lại token và cả phiên bị kết thúc. Frontend nên gom các lần refresh đồng thời thành một.
+- Khi đăng xuất, gửi `POST /auth/logout` với refresh token hiện tại rồi xóa token trên thiết bị. API trả `204` kể cả khi phiên đã hết hạn.
 - Các API nghiệp vụ trả dữ liệu thành công trong `data` và trả lỗi trong `error`. ID như `id`, `homeownerAccountId` và `assignmentId` là chuỗi số nguyên dương. `area` là chuỗi thập phân hai chữ số, ví dụ `"72.00"`. Thời điểm trả dạng ISO 8601 UTC.
 - Danh sách căn hộ hiện trả toàn bộ các căn người dùng được phép xem. Chi tiết căn cho `ADMIN` có `currentOwnership`, với giá trị `null` nếu chưa có lần gán hiệu lực. Trường này được bỏ khỏi response của `HOMEOWNER`.
 
@@ -57,7 +62,7 @@ Cả hai thao tác cần `reason` dài 1–500 ký tự sau khi bỏ khoảng tr
 
 `POST /accounts` nhận `username`, `displayName`, `email`, `password` và `phoneNumber` nếu có. Backend chuẩn hóa `username` và `email` thành chữ thường sau khi bỏ khoảng trắng ở hai đầu. Mật khẩu cần ít nhất 12 ký tự và tối đa 72 byte UTF-8. Response có `data` gồm `id`, `username`, `displayName`, `role` và `status`.
 
-Gửi `{"status":"LOCKED"}` đến `PATCH /accounts/{id}/status` với ID tài khoản chủ nhà. Sau khi khóa, lần đăng nhập tiếp theo trả `401 INVALID_CREDENTIALS`. Gọi API được bảo vệ bằng token cũ trả `401 UNAUTHORIZED`. Bản ghi gán chủ và cư trú được lưu nguyên.
+Gửi `{"status":"LOCKED"}` đến `PATCH /accounts/{id}/status` với ID tài khoản chủ nhà. Sau khi khóa, lần đăng nhập tiếp theo trả `401 INVALID_CREDENTIALS`. Mọi phiên của tài khoản bị thu hồi: gọi API được bảo vệ bằng token cũ trả `401 UNAUTHORIZED`, refresh trả `401 INVALID_REFRESH_TOKEN`. Bản ghi gán chủ và cư trú được lưu nguyên.
 
 ## Ghi nhận và cập nhật cư trú
 
@@ -76,7 +81,8 @@ Trong dữ liệu cư trú, `id` là ID lần cư trú, còn `resident.id` là I
 | --- | --- |
 | `400 INVALID_INPUT`, `INVALID_APARTMENT_ID` hoặc `INVALID_JSON` | Kiểm tra dữ liệu đã nhập, ID và JSON gửi đi. |
 | `401 INVALID_CREDENTIALS` khi đăng nhập | Hiển thị lỗi đăng nhập. Tài khoản bị khóa và sai thông tin đăng nhập dùng cùng mã. |
-| `401 UNAUTHORIZED` ở API được bảo vệ | Yêu cầu đăng nhập lại. |
+| `401 UNAUTHORIZED` ở API được bảo vệ | Gọi `POST /auth/refresh` một lần rồi gửi lại request. Nếu refresh cũng lỗi thì yêu cầu đăng nhập lại. |
+| `401 INVALID_REFRESH_TOKEN` | Xóa token đã lưu và đưa về màn đăng nhập. |
 | `403 FORBIDDEN` | Báo tài khoản thiếu quyền thực hiện thao tác. |
 | `404 APARTMENT_NOT_FOUND` | Kiểm tra lại danh sách căn. Với chủ nhà, một căn ngoài phạm vi quyền cũng trả `404`. |
 | `409 APARTMENT_ALREADY_ASSIGNED` | Cập nhật chi tiết căn. Căn đã có lịch sử gán chủ; luồng chuyển chủ cần một lần gán đang hiệu lực. |
