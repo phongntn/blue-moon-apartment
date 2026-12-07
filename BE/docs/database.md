@@ -12,10 +12,11 @@ Blue Moon dùng PostgreSQL 18. Tên database local và schema ứng dụng đề
 | [Migration 004](../database/local-db/migrations/004_residency_no_overlap.sql) | Cấm các khoảng cư trú của cùng một người chồng nhau, kể cả ở các căn khác nhau và các khoảng đã kết thúc. |
 | [Migration 005](../database/local-db/migrations/005_auth_session.sql) | Thêm bảng `auth_session` lưu phiên đăng nhập và hash refresh token. |
 | [Migration 006](../database/local-db/migrations/006_fee_rate_periods.sql) | Buộc đơn giá bắt đầu và kết thúc vào ngày 1, cấm các khoảng đơn giá của cùng loại phí chồng nhau. |
+| [Migration 007](../database/local-db/migrations/007_invoice_whole_vnd.sql) | Làm tròn `invoice_item.line_amount` đến đồng thay vì hai chữ số thập phân. |
 | [Seed](../database/local-db/seed.sql) | Tạo tài khoản, căn hộ, gán chủ và cư trú mẫu để kiểm tra. |
 | [Prisma schema](../prisma/schema.prisma) | Ánh xạ các bảng để code TypeScript truy vấn qua Prisma Client. |
 
-Khi tạo một volume trống, Docker Compose chạy baseline → migration 002 → migration 003 → migration 004 → migration 005 → migration 006 → seed. Khi khởi động lại volume đã có dữ liệu, PostgreSQL dùng schema hiện có và bỏ qua các script khởi tạo. `npx prisma generate` tạo client TypeScript từ `prisma/schema.prisma`. Thay đổi cấu trúc PostgreSQL được áp bằng SQL. [Cấu hình Compose](../database/local-db/compose.yaml) · [Cấu hình Prisma](../prisma.config.ts)
+Khi tạo một volume trống, Docker Compose chạy baseline → migration 002 → migration 003 → migration 004 → migration 005 → migration 006 → migration 007 → seed. Khi khởi động lại volume đã có dữ liệu, PostgreSQL dùng schema hiện có và bỏ qua các script khởi tạo. `npx prisma generate` tạo client TypeScript từ `prisma/schema.prisma`. Thay đổi cấu trúc PostgreSQL được áp bằng SQL. [Cấu hình Compose](../database/local-db/compose.yaml) · [Cấu hình Prisma](../prisma.config.ts)
 
 Khi thêm một migration, cập nhật thứ tự khởi tạo trong Compose cho môi trường mới. Với volume đang dùng, sao lưu, xác nhận migration nào đã áp và chạy riêng migration còn thiếu trên từng môi trường. Kiểm tra cả trường hợp dựng mới và nâng schema từ dữ liệu đã có.
 
@@ -44,6 +45,10 @@ Mỗi lần refresh thay `refresh_token_hash` bằng hash mới và chuyển has
 `utility_reading` giữ một dòng cho mỗi căn, loại dịch vụ và kỳ (`UNIQUE`). Kỳ là ngày 1 của tháng. PostgreSQL kiểm tra chỉ số mới không thấp hơn chỉ số cũ và tự tính `consumption`. Khi ghi hoặc sửa, backend khóa hàng `apartment` trong transaction để kiểm tra trùng, lấy chỉ số kỳ trước và cập nhật kỳ kế tiếp mà không bị request khác chen vào. Một chỉ số bị khóa sửa khi có `invoice_item` trỏ tới nó thuộc hóa đơn `ISSUED`. [Truy vấn chỉ số](../src/repositories/utility-reading.repository.ts)
 
 Mỗi `fee_type` có nhiều `fee_rate`. `uq_fee_rate_open` giữ tối đa một đơn giá đang mở, còn migration 006 buộc mốc là ngày 1 và cấm hai khoảng chồng nhau, nên mỗi kỳ ứng với tối đa một đơn giá. Prisma schema bỏ ràng buộc `uq_fee_rate_open` để biểu diễn quan hệ một loại phí có nhiều đơn giá; PostgreSQL vẫn kiểm tra ràng buộc này. Chỉ số dùng `NUMERIC(18,3)`, đơn giá `NUMERIC(18,4)`, thành tiền làm tròn đến đồng. [Đổi đơn giá](../src/repositories/fee.repository.ts) · [Cách tính tiền](../src/services/fee.service.ts)
+
+## Hóa đơn
+
+Backend chỉ tạo hóa đơn ở trạng thái `ISSUED` và lưu số lượng, đơn vị, đơn giá vào `invoice_item`. `line_amount` do PostgreSQL tính và làm tròn đến đồng từ migration 007. `invoice_number` là `UNIQUE` và có dạng `HD-YYYYMM-<mã căn>`, nên mỗi căn và kỳ chỉ có một hóa đơn thường kỳ. Khi phát hành, backend khóa hàng `apartment`, đọc lại chỉ số và đơn giá trong cùng transaction rồi mới ghi. Dòng điện nước trỏ tới `utility_reading`, và chỉ số đó bị khóa sửa khi hóa đơn đã phát hành. [Transaction phát hành](../src/repositories/invoice.repository.ts) · [Cách tính các dòng](../src/services/invoice.service.ts)
 
 ## Sử dụng volume local
 

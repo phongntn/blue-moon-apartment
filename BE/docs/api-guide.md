@@ -27,6 +27,10 @@ Các path trong bảng tính từ `/api/v1`.
 | `GET /apartments/{apartmentId}/utility-readings` | `ADMIN`, `HOMEOWNER` có quyền hiện tại với căn | `200`, trả chỉ số điện nước kèm tiền tạm tính, lọc theo `utilityType`, `from`, `to`. |
 | `POST /apartments/{apartmentId}/utility-readings` | `ADMIN` | `201`, ghi chỉ số một kỳ. Gửi lại đúng chỉ số đã lưu trả `200` và không tạo bản ghi mới. |
 | `PATCH /apartments/{apartmentId}/utility-readings/{readingId}` | `ADMIN` | `200`, sửa chỉ số khi chưa nằm trong hóa đơn đã phát hành. |
+| `GET /apartments/{apartmentId}/invoice-preview?period=` | `ADMIN` | `200`, tính trước từng dòng phí và tổng tiền, không ghi dữ liệu. |
+| `POST /apartments/{apartmentId}/invoices` | `ADMIN` | `201`, phát hành hóa đơn của kỳ. Phát hành lại cùng kỳ trả `200` với hóa đơn đã có. |
+| `GET /invoices` | `ADMIN`, `HOMEOWNER` | `200`, danh sách hóa đơn theo quyền, lọc theo `apartmentId`, `period`, `status`. |
+| `GET /invoices/{invoiceId}` | `ADMIN`, `HOMEOWNER` có quyền hiện tại với căn | `200`, chi tiết hóa đơn kèm các dòng phí. |
 
 ## Đăng nhập và đọc dữ liệu
 
@@ -117,6 +121,16 @@ Trong dữ liệu cư trú, `id` là ID lần cư trú, còn `resident.id` là I
 - Sửa được khi chỉ số chưa nằm trong hóa đơn `ISSUED`. Response có `locked: true` khi không sửa được nữa. Khi đổi `currentReading`, chỉ số cũ của kỳ kế tiếp tự đổi theo.
 - `charge` là tiền tạm tính để đối chiếu: `amount` là số đồng, bằng lượng tiêu thụ nhân đơn giá của kỳ, làm tròn nửa lên. `charge` là `null` khi kỳ chưa có đơn giá. Xem [bộ dữ liệu tính tay](billing-dataset.md).
 - Đơn giá mới bắt đầu từ ngày 1 của tháng và áp cho kỳ đó trở đi. Không đổi giá cho kỳ đã có hóa đơn `ISSUED` dùng loại phí đó.
+
+## Lập và xem hóa đơn
+
+- Mỗi căn có một hóa đơn thường kỳ cho mỗi tháng, số hóa đơn là `HD-YYYYMM-<mã căn>`, ví dụ `HD-202607-A102`. Số này dùng để nhận diện hóa đơn trùng.
+- Hóa đơn gồm phí quản lý (diện tích × đơn giá m2), tiền điện và tiền nước (lượng tiêu thụ × đơn giá). Đơn giá là đơn giá có hiệu lực vào ngày 1 của kỳ. Mỗi dòng làm tròn đến đồng; tổng là tổng các dòng.
+- Desktop gọi `GET .../invoice-preview?period=` để hiển thị từng dòng, số lượng, đơn giá và tổng. Nếu `missing` có phần tử thì thiếu chỉ số hoặc đơn giá, hãy nhập trước khi phát hành. Nếu `issuedInvoiceId` có giá trị thì kỳ đã phát hành.
+- `POST .../invoices` tính lại ngay lúc phát hành rồi lưu số lượng, đơn vị, đơn giá và thành tiền của từng dòng. Đổi biểu phí về sau không làm đổi hóa đơn này. Chỉ số điện nước đã vào hóa đơn bị khóa sửa.
+- Nhấn phát hành hai lần, hoặc hai Admin phát hành cùng lúc, đều chỉ tạo một hóa đơn; request sau nhận `200` với hóa đơn đã có. Gửi `dueDate` khác hóa đơn đã có trả `409 INVOICE_ALREADY_ISSUED`.
+- Chủ nhà thấy hóa đơn của các căn đang sở hữu, kể cả các kỳ trước khi nhận căn. Chủ cũ không còn xem được sau khi chuyển chủ. Hóa đơn ngoài quyền trả `404 INVOICE_NOT_FOUND`.
+- `paidAmount`, `outstandingAmount` và `paymentStatus` tính từ các khoản thanh toán thành công. Khi chưa có thanh toán, số còn nợ bằng tổng tiền.
 
 ### Đánh dấu trường lỗi
 

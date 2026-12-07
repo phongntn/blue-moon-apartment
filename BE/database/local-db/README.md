@@ -11,7 +11,7 @@ docker compose up -d --wait
 docker compose exec db psql -U blue_moon -d blue_moon
 ```
 
-Lần đầu trên volume trống, PostgreSQL chạy schema gốc → migration 002 → migration 003 → migration 004 → migration 005 → migration 006 → `seed.sql`. Các lần khởi động sau dùng lại volume. PostgreSQL nghe trên `127.0.0.1:55432`. Nếu cổng đã được dùng, sao chép `.env.example` thành `.env` và sửa `BLUE_MOON_DB_PORT`.
+Lần đầu trên volume trống, PostgreSQL chạy schema gốc → migration 002 → migration 003 → migration 004 → migration 005 → migration 006 → migration 007 → `seed.sql`. Các lần khởi động sau dùng lại volume. PostgreSQL nghe trên `127.0.0.1:55432`. Nếu cổng đã được dùng, sao chép `.env.example` thành `.env` và sửa `BLUE_MOON_DB_PORT`.
 
 Thêm `--profile app` trước `up` để chạy cả backend trong Docker. API mặc định nghe trên `127.0.0.1:3000` và kết nối PostgreSQL qua địa chỉ `db:5432` trong mạng Compose. Có thể đổi cổng API trên máy bằng `BLUE_MOON_API_PORT` trong `.env`.
 
@@ -120,6 +120,17 @@ Nếu kết quả là `0 rows`, áp migration rồi chạy lại seed để thê
 ```bash
 docker compose exec -T db psql -U blue_moon -d blue_moon -X -v ON_ERROR_STOP=1 \
   < migrations/006_fee_rate_periods.sql
+docker compose exec -T db psql -U blue_moon -d blue_moon -X -v ON_ERROR_STOP=1 < seed.sql
+docker compose --profile app up --build -d --wait
+```
+
+## Áp migration 007 cho volume đang dùng
+
+Migration 007 cần PostgreSQL 17 trở lên và đổi cách làm tròn thành tiền của các dòng hóa đơn đã có. Sau khi sao lưu, áp migration rồi chạy lại seed để thêm phí quản lý mẫu.
+
+```bash
+docker compose exec -T db psql -U blue_moon -d blue_moon -X -v ON_ERROR_STOP=1 \
+  < migrations/007_invoice_whole_vnd.sql
 docker compose exec -T db psql -U blue_moon -d blue_moon -X -v ON_ERROR_STOP=1 < seed.sql
 docker compose --profile app up --build -d --wait
 ```
