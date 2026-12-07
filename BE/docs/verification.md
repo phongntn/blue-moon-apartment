@@ -50,6 +50,9 @@ Health check cần trả `{"status":"ok","database":"connected"}`. Đặt biến
 | 29 | Hai Admin cùng gửi đổi trạng thái với `expectedStatus: "NEW"`, một sang `IN_PROGRESS`, một sang `REJECTED`. | Một `200`, một `409 STATUS_CHANGED`. |
 | 30 | Admin trả lời, rồi chuyển `RESOLVED` không có `note`, sau đó có `note`. | Trả lời `201`; thiếu `note` trả `400`; có `note` trả `200` và `closedAt` có giá trị. Hùng thấy đủ 4 dòng lịch sử. |
 | 31 | Admin đăng thông báo `ALL`, thông báo `APARTMENTS` cho A103 và nháp cho A101. | Hùng chỉ thấy thông báo cả tòa. Sau khi đăng nháp A101, Hùng thấy thêm thông báo này; Lan vẫn chỉ thấy thông báo cả tòa. |
+| 32 | Đăng nhập `kythuat`, gọi `GET /facilities` và `GET /invoices`. | 5 thiết bị `OPERATIONAL` kèm `lastChange`; hóa đơn trả `403`. Hùng xem thiết bị thấy `lastChange: null`. |
+| 33 | Kỹ thuật viên chuyển ELV-01 sang `BROKEN` và Admin chuyển sang `MAINTENANCE`, cùng `expectedStatus: "OPERATIONAL"`. | Một `200`, một `409 STATUS_CHANGED`. Chi tiết thiết bị có 2 dòng lịch sử, dòng mới nhất bằng trạng thái hiện tại. |
+| 34 | Admin `POST /facilities` mã `CAM-01`, rồi gửi lại cùng mã. | `201` kèm 1 dòng lịch sử; lần sau `409 FACILITY_CODE_USED`. |
 
 Lấy ID tài khoản Lan từ `data.user.id` lúc đăng nhập. Xem [payload gán và chuyển chủ](api-guide.md#gán-và-chuyển-chủ-từ-desktop) để nhập đúng kiểu dữ liệu.
 
