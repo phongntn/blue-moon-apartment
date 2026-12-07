@@ -22,6 +22,11 @@ Các path trong bảng tính từ `/api/v1`.
 | `POST /apartments/{apartmentId}/residencies` | `ADMIN` | `201`, ghi nhận vào ở cho cư dân mới hoặc đã có hồ sơ. |
 | `PATCH /apartments/{apartmentId}/residents/{residentId}` | `ADMIN`, `HOMEOWNER` có quyền hiện tại với căn | `200`, sửa tên hoặc số điện thoại của người đang cư trú tại căn. |
 | `PATCH /apartments/{apartmentId}/residencies/{residencyId}/move-out` | `ADMIN` | `200`, ghi ngày ra ở của lần cư trú đang mở. |
+| `GET /fee-types` | `ADMIN`, `HOMEOWNER` | `200`, trả các loại phí, đơn giá đang áp và lịch sử đơn giá. |
+| `POST /fee-types/{feeTypeId}/rates` | `ADMIN` | `201`, đóng đơn giá đang mở và mở đơn giá mới từ ngày 1 của một tháng. Gửi lại cùng thay đổi trả `200`. |
+| `GET /apartments/{apartmentId}/utility-readings` | `ADMIN`, `HOMEOWNER` có quyền hiện tại với căn | `200`, trả chỉ số điện nước kèm tiền tạm tính, lọc theo `utilityType`, `from`, `to`. |
+| `POST /apartments/{apartmentId}/utility-readings` | `ADMIN` | `201`, ghi chỉ số một kỳ. Gửi lại đúng chỉ số đã lưu trả `200` và không tạo bản ghi mới. |
+| `PATCH /apartments/{apartmentId}/utility-readings/{readingId}` | `ADMIN` | `200`, sửa chỉ số khi chưa nằm trong hóa đơn đã phát hành. |
 
 ## Đăng nhập và đọc dữ liệu
 
@@ -102,6 +107,42 @@ Gửi `{"status":"LOCKED"}` đến `PATCH /accounts/{id}/status` với ID tài k
 
 Trong dữ liệu cư trú, `id` là ID lần cư trú, còn `resident.id` là ID hồ sơ người khi có hồ sơ trong response. Với các dòng cư trú hiện tại, cả hai vai trò đều nhận `resident` gồm `id`, `fullName` và `phoneNumber`.
 
+## Nhập chỉ số điện nước và biểu phí
+
+- Mỗi lần ghi gửi `utilityType` (`ELECTRICITY` hoặc `WATER`), `period` dạng `YYYY-MM`, `currentReading` và `note` nếu có. Đơn vị theo loại dịch vụ: điện `kWh`, nước `m3`. Người ghi là tài khoản đang đăng nhập, client không gửi trường này.
+- Bỏ `previousReading` để backend lấy chỉ số mới của kỳ gần nhất trước đó. Lần ghi đầu tiên của căn và loại dịch vụ phải gửi `previousReading`. Khi thay đồng hồ, gửi `previousReading` mới kèm `note`.
+- Kỳ không được sau kỳ hiện tại theo `Asia/Ho_Chi_Minh`. Không ghi được kỳ cũ hơn kỳ đã có chỉ số, vì chỉ số cũ của các kỳ sau đã nối theo.
+- Chỉ số gửi dạng chuỗi như `"1610.5"` hoặc số, tối đa 3 chữ số thập phân. Response trả chỉ số và lượng tiêu thụ dạng chuỗi 3 chữ số thập phân. Gửi chuỗi để tránh sai số của số thực.
+- Gửi lại đúng chỉ số của một kỳ đã lưu trả `200` với bản ghi hiện có. Gửi số khác trả `409 READING_ALREADY_EXISTS`; dùng `PATCH` để sửa.
+- Sửa được khi chỉ số chưa nằm trong hóa đơn `ISSUED`. Response có `locked: true` khi không sửa được nữa. Khi đổi `currentReading`, chỉ số cũ của kỳ kế tiếp tự đổi theo.
+- `charge` là tiền tạm tính để đối chiếu: `amount` là số đồng, bằng lượng tiêu thụ nhân đơn giá của kỳ, làm tròn nửa lên. `charge` là `null` khi kỳ chưa có đơn giá. Xem [bộ dữ liệu tính tay](billing-dataset.md).
+- Đơn giá mới bắt đầu từ ngày 1 của tháng và áp cho kỳ đó trở đi. Không đổi giá cho kỳ đã có hóa đơn `ISSUED` dùng loại phí đó.
+
+### Đánh dấu trường lỗi
+
+Khi lỗi gắn với dữ liệu nhập, `error.fields` liệt kê từng trường và lý do. Với lỗi `400`, backend trả mọi trường sai của cùng một lần gửi.
+
+```json
+{
+  "error": {
+    "code": "INVALID_INPUT",
+    "message": "Utility reading details are invalid.",
+    "fields": [{ "field": "currentReading", "reason": "BELOW_PREVIOUS_READING" }]
+  }
+}
+```
+
+| `reason` | Ý nghĩa |
+| --- | --- |
+| `REQUIRED`, `INVALID_FORMAT`, `INVALID_VALUE`, `UNKNOWN_FIELD` | Thiếu trường, sai định dạng, giá trị không thuộc danh sách hoặc trường không được hỗ trợ. |
+| `FUTURE_PERIOD` | Kỳ sau kỳ hiện tại. |
+| `REQUIRED_FOR_FIRST_READING` | Lần ghi đầu cần `previousReading`. |
+| `REQUIRED_WHEN_PREVIOUS_DIFFERS` | `previousReading` khác chỉ số mới của kỳ trước nên cần `note`. |
+| `BELOW_PREVIOUS_READING` | Chỉ số mới thấp hơn chỉ số cũ. |
+| `ALREADY_RECORDED`, `LATER_PERIOD_RECORDED` | Kỳ đã có chỉ số khác, hoặc đã có chỉ số của kỳ sau. |
+| `NEXT_PERIOD_LOCKED`, `ABOVE_NEXT_READING` | Đổi chỉ số mới sẽ làm sai kỳ kế tiếp đã phát hành hoặc vượt chỉ số kỳ kế tiếp. |
+| `NOT_FIRST_DAY_OF_MONTH`, `NOT_AFTER_CURRENT_RATE`, `PERIOD_ALREADY_INVOICED` | Ngày bắt đầu đơn giá không phải ngày 1, không sau đơn giá đang mở, hoặc kỳ đã có hóa đơn phát hành. |
+
 ## Xử lý lỗi ở frontend
 
 Đọc `error.code` để chọn cách xử lý. `error.message` là thông báo đi kèm.
@@ -113,6 +154,9 @@ Trong dữ liệu cư trú, `id` là ID lần cư trú, còn `resident.id` là I
 | `401 UNAUTHORIZED` ở API được bảo vệ | Gia hạn phiên theo [quy trình khi API trả 401](#khi-api-trả-401). |
 | `401 INVALID_REFRESH_TOKEN` | Xóa token đã lưu và đưa về màn đăng nhập. |
 | Không có response hoặc `5xx` | Giữ phiên, báo lỗi kết nối và cho thử lại. Không đưa về màn đăng nhập. |
+| `400 INVALID_INPUT` có `fields` | Đánh dấu các ô theo `fields[].field` và hiển thị lý do theo `fields[].reason`. |
+| `409 READING_ALREADY_EXISTS` | Tải lại chỉ số của kỳ và mở màn sửa. |
+| `409 READING_LOCKED` | Chỉ số đã vào hóa đơn phát hành, chỉ cho xem. |
 | `403 FORBIDDEN` | Báo tài khoản thiếu quyền thực hiện thao tác. |
 | `404 APARTMENT_NOT_FOUND` | Kiểm tra lại danh sách căn. Với chủ nhà, một căn ngoài phạm vi quyền cũng trả `404`. |
 | `409 APARTMENT_ALREADY_ASSIGNED` | Cập nhật chi tiết căn. Căn đã có lịch sử gán chủ; luồng chuyển chủ cần một lần gán đang hiệu lực. |

@@ -770,6 +770,225 @@ paths:
                 "413": { $ref: "#/components/responses/PayloadTooLarge" }
                 "500": { $ref: "#/components/responses/InternalError" }
 
+    /fee-types:
+        get:
+            operationId: listFeeTypes
+            tags: [Fees]
+            summary: Xem biểu phí
+            description: >-
+                Trả các loại phí kèm toàn bộ lịch sử đơn giá. `currentRate` là đơn giá áp cho kỳ hiện tại
+                theo giờ Asia/Ho_Chi_Minh, `null` nếu chưa có.
+            responses:
+                "200":
+                    description: Danh sách loại phí
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/FeeType" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /fee-types/{feeTypeId}/rates:
+        post:
+            operationId: createFeeRate
+            tags: [Fees]
+            summary: Thêm đơn giá mới cho một loại phí
+            description: >-
+                Chỉ ADMIN. Đóng đơn giá đang mở tại `effectiveFrom` và mở đơn giá mới từ ngày đó.
+                `effectiveFrom` phải là ngày 1 của tháng và sau ngày bắt đầu của đơn giá đang mở.
+                Gửi lại đúng thay đổi đã lưu trả `200` với đơn giá hiện có.
+            parameters:
+                - name: feeTypeId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [unitPrice, effectiveFrom]
+                            properties:
+                                unitPrice:
+                                    description: Số không âm, tối đa 4 chữ số thập phân. Gửi dạng chuỗi hoặc số.
+                                    oneOf: [{ type: string }, { type: number }]
+                                    example: "3800"
+                                effectiveFrom: { type: string, format: date, example: "2027-01-01" }
+                                unit:
+                                    type: string
+                                    description: Chỉ bắt buộc với đơn giá đầu tiên. Đơn giá sau dùng lại đơn vị đang có.
+            responses:
+                "200":
+                    description: Đơn giá này đã được lưu trước đó
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/FeeRateResponse" }
+                "201":
+                    description: Đã thêm đơn giá
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/FeeRateResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: FEE_TYPE_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "409":
+                    description: >-
+                        RATE_PERIOD_CONFLICT khi ngày bắt đầu không sau đơn giá đang mở;
+                        RATE_PERIOD_INVOICED khi đã có hóa đơn ISSUED dùng loại phí này từ kỳ đó.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "413": { $ref: "#/components/responses/PayloadTooLarge" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /apartments/{apartmentId}/utility-readings:
+        parameters:
+            - $ref: "#/components/parameters/ResidencyApartmentId"
+        get:
+            operationId: listUtilityReadings
+            tags: [Utility readings]
+            summary: Tra cứu chỉ số điện nước của căn
+            description: ADMIN xem mọi căn. HOMEOWNER chỉ xem căn đang được gán cho mình. Mới nhất trước.
+            parameters:
+                - name: utilityType
+                  in: query
+                  schema: { $ref: "#/components/schemas/UtilityType" }
+                - name: from
+                  in: query
+                  description: Kỳ đầu, dạng YYYY-MM
+                  schema: { type: string, example: "2026-01" }
+                - name: to
+                  in: query
+                  description: Kỳ cuối, dạng YYYY-MM
+                  schema: { type: string, example: "2026-12" }
+            responses:
+                "200":
+                    description: Danh sách chỉ số
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/UtilityReading" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404": { $ref: "#/components/responses/ResidencyApartmentNotFound" }
+                "500": { $ref: "#/components/responses/InternalError" }
+        post:
+            operationId: recordUtilityReading
+            tags: [Utility readings]
+            summary: Nhập chỉ số điện hoặc nước cho một kỳ
+            description: >-
+                Chỉ ADMIN. Người ghi là tài khoản đang đăng nhập. Bỏ `previousReading` để dùng chỉ số mới của kỳ
+                gần nhất trước đó. Lần ghi đầu tiên của căn và loại dịch vụ phải gửi `previousReading`.
+                Gửi `previousReading` khác kỳ trước (ví dụ thay đồng hồ) thì phải có `note`.
+                Gửi lại đúng chỉ số đã lưu trả `200` và không tạo bản ghi mới.
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [utilityType, period, currentReading]
+                            properties:
+                                utilityType: { $ref: "#/components/schemas/UtilityType" }
+                                period:
+                                    type: string
+                                    description: Kỳ dạng YYYY-MM, không sau kỳ hiện tại
+                                    example: "2026-12"
+                                currentReading: { $ref: "#/components/schemas/ReadingValue" }
+                                previousReading: { $ref: "#/components/schemas/ReadingValue" }
+                                note: { type: [string, "null"], maxLength: 500 }
+            responses:
+                "200":
+                    description: Chỉ số này đã được lưu trước đó
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/UtilityReadingResponse" }
+                "201":
+                    description: Đã ghi chỉ số
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/UtilityReadingResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404": { $ref: "#/components/responses/ResidencyApartmentNotFound" }
+                "409":
+                    description: >-
+                        READING_ALREADY_EXISTS khi kỳ đã có chỉ số khác (dùng PATCH để sửa);
+                        LATER_READING_EXISTS khi đã có chỉ số của kỳ sau. Cả hai trả `fields` trỏ vào `period`.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "413": { $ref: "#/components/responses/PayloadTooLarge" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /apartments/{apartmentId}/utility-readings/{readingId}:
+        patch:
+            operationId: updateUtilityReading
+            tags: [Utility readings]
+            summary: Sửa chỉ số khi chưa phát hành hóa đơn
+            description: >-
+                Chỉ ADMIN. Gửi một hoặc nhiều trường. Người ghi đổi thành tài khoản đang sửa.
+                Khi đổi `currentReading`, chỉ số cũ của kỳ kế tiếp được cập nhật theo nếu kỳ đó đang nối tiếp kỳ này.
+            parameters:
+                - $ref: "#/components/parameters/ResidencyApartmentId"
+                - name: readingId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            minProperties: 1
+                            properties:
+                                currentReading: { $ref: "#/components/schemas/ReadingValue" }
+                                previousReading: { $ref: "#/components/schemas/ReadingValue" }
+                                note: { type: [string, "null"], maxLength: 500 }
+            responses:
+                "200":
+                    description: Đã sửa
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/UtilityReadingResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: APARTMENT_NOT_FOUND hoặc READING_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "409":
+                    description: >-
+                        READING_LOCKED khi chỉ số đã nằm trong hóa đơn ISSUED; NEXT_READING_LOCKED khi kỳ kế tiếp đã
+                        phát hành; ABOVE_NEXT_READING khi chỉ số mới vượt chỉ số của kỳ kế tiếp.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "413": { $ref: "#/components/responses/PayloadTooLarge" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
 components:
     securitySchemes:
         bearerAuth:
@@ -986,6 +1205,108 @@ components:
             properties:
                 data: { $ref: "#/components/schemas/Residency" }
 
+        FieldError:
+            type: object
+            required: [field, reason]
+            properties:
+                field:
+                    type: string
+                    description: Tên trường trong body hoặc query
+                    example: currentReading
+                reason:
+                    type: string
+                    description: >-
+                        REQUIRED, INVALID_FORMAT, INVALID_VALUE, UNKNOWN_FIELD, FUTURE_PERIOD,
+                        REQUIRED_FOR_FIRST_READING, REQUIRED_WHEN_PREVIOUS_DIFFERS, BELOW_PREVIOUS_READING,
+                        ALREADY_RECORDED, LATER_PERIOD_RECORDED, NEXT_PERIOD_LOCKED, ABOVE_NEXT_READING,
+                        NOT_FIRST_DAY_OF_MONTH, NOT_AFTER_CURRENT_RATE, PERIOD_ALREADY_INVOICED,
+                        REQUIRED_FOR_FIRST_RATE, DIFFERENT_FROM_CURRENT_RATE
+                    example: BELOW_PREVIOUS_READING
+
+        UtilityType:
+            type: string
+            enum: [ELECTRICITY, WATER]
+
+        ReadingValue:
+            description: Số không âm, tối đa 15 chữ số phần nguyên và 3 chữ số thập phân. Gửi dạng chuỗi hoặc số.
+            oneOf: [{ type: string }, { type: number }]
+            example: "1610.5"
+
+        FeeRate:
+            type: object
+            required: [id, unit, unitPrice, effectiveFrom, effectiveUntil]
+            properties:
+                id: { type: string }
+                unit: { type: string, example: kWh }
+                unitPrice: { type: string, description: Bốn chữ số thập phân, example: "3800.0000" }
+                effectiveFrom: { type: string, format: date, example: "2026-07-01" }
+                effectiveUntil:
+                    type: [string, "null"]
+                    format: date
+                    description: Ngày đầu tiên không còn áp dụng. Null là đang mở.
+
+        FeeRateResponse:
+            type: object
+            required: [data]
+            properties:
+                data: { $ref: "#/components/schemas/FeeRate" }
+
+        FeeType:
+            type: object
+            required: [id, code, name, description, status, currentRate, rates]
+            properties:
+                id: { type: string }
+                code: { type: string, example: ELECTRICITY }
+                name: { type: string, example: Tiền điện }
+                description: { type: [string, "null"] }
+                status: { type: string, enum: [ACTIVE, INACTIVE] }
+                currentRate:
+                    oneOf: [{ $ref: "#/components/schemas/FeeRate" }, { type: "null" }]
+                rates:
+                    type: array
+                    items: { $ref: "#/components/schemas/FeeRate" }
+
+        UtilityReading:
+            type: object
+            required: [id, apartmentId, utilityType, period, unit, previousReading, currentReading, consumption, note, recordedBy, recordedAt, locked, charge]
+            properties:
+                id: { type: string }
+                apartmentId: { type: string }
+                utilityType: { $ref: "#/components/schemas/UtilityType" }
+                period: { type: string, example: "2026-07" }
+                unit: { type: string, enum: [kWh, m3] }
+                previousReading: { type: string, example: "1430.500" }
+                currentReading: { type: string, example: "1610.500" }
+                consumption: { type: string, example: "180.000" }
+                note: { type: [string, "null"] }
+                recordedBy:
+                    type: object
+                    required: [id, displayName]
+                    properties:
+                        id: { type: string }
+                        displayName: { type: string }
+                recordedAt: { type: string, format: date-time }
+                locked:
+                    type: boolean
+                    description: True khi chỉ số đã nằm trong hóa đơn ISSUED và không sửa được.
+                charge:
+                    description: Tiền tạm tính theo đơn giá của kỳ. Null khi kỳ chưa có đơn giá.
+                    type: [object, "null"]
+                    required: [feeRateId, unitPrice, amount]
+                    properties:
+                        feeRateId: { type: string }
+                        unitPrice: { type: string, example: "3800.0000" }
+                        amount:
+                            type: string
+                            description: Đồng, số nguyên. consumption × unitPrice làm tròn nửa lên.
+                            example: "684000"
+
+        UtilityReadingResponse:
+            type: object
+            required: [data]
+            properties:
+                data: { $ref: "#/components/schemas/UtilityReading" }
+
         Error:
             type: object
             required: [error]
@@ -996,8 +1317,24 @@ components:
                     properties:
                         code: { type: string }
                         message: { type: string }
+                        fields:
+                            type: array
+                            description: Có khi lỗi gắn với trường cụ thể, để client đánh dấu đúng ô nhập.
+                            items: { $ref: "#/components/schemas/FieldError" }
 
     responses:
+        FieldErrors:
+            description: >-
+                INVALID_INPUT kèm `fields` liệt kê mọi trường sai trong cùng một lần gửi, hoặc INVALID_JSON.
+            content:
+                application/json:
+                    schema: { $ref: "#/components/schemas/Error" }
+                    example:
+                        error:
+                            code: INVALID_INPUT
+                            message: Utility reading details are invalid.
+                            fields:
+                                - { field: currentReading, reason: BELOW_PREVIOUS_READING }
         InvalidBody:
             description: INVALID_INPUT hoặc INVALID_JSON.
             content:
