@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../core/api_client.dart';
 import '../admin/admin_shell.dart';
 
@@ -78,11 +78,16 @@ class _LoginScreenState extends State<LoginScreen> {
             flex: 4,
             child: Container(
               color: const Color(0xFFF0F2F7),
-              padding: const EdgeInsets.symmetric(horizontal: 48),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 48,
+                    vertical: 24,
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                   Container(
                     width: 64,
                     height: 64,
@@ -144,7 +149,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       ],
                     ),
                   ),
-                ],
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -153,7 +160,9 @@ class _LoginScreenState extends State<LoginScreen> {
           Expanded(
             flex: 6,
             child: Center(
-              child: ConstrainedBox(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 440),
                 child: Card(
                   color: Colors.white,
@@ -288,6 +297,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ),
             ),
+          ),
           ),
         ],
       ),

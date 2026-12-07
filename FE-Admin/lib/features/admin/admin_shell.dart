@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../core/api_client.dart';
 import '../auth/login_screen.dart';
 
@@ -60,7 +60,7 @@ class _AdminShellState extends State<AdminShell> {
                 Expanded(
                   child: ListView.separated(
                     itemCount: _menuItems.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 4),
+                    separatorBuilder: (_, _) => const SizedBox(height: 4),
                     itemBuilder: (context, index) {
                       final active = index == _selectedIndex;
                       return ListTile(

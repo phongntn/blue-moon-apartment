@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "vn.bluemoon" "\0"
-            VALUE "FileDescription", "blue_moon_apt" "\0"
+            VALUE "FileDescription", "blue_moon_admin" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "blue_moon_apt" "\0"
+            VALUE "InternalName", "blue_moon_admin" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 vn.bluemoon. All rights reserved." "\0"
-            VALUE "OriginalFilename", "blue_moon_apt.exe" "\0"
-            VALUE "ProductName", "blue_moon_apt" "\0"
+            VALUE "OriginalFilename", "blue_moon_admin.exe" "\0"
+            VALUE "ProductName", "blue_moon_admin" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END
