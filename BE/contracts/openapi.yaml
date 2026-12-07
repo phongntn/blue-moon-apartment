@@ -1126,6 +1126,237 @@ paths:
                             schema: { $ref: "#/components/schemas/Error" }
                 "500": { $ref: "#/components/responses/InternalError" }
 
+    /payments:
+        post:
+            operationId: createPayment
+            tags: [Payments]
+            summary: Tạo giao dịch thanh toán chờ xác nhận
+            description: >-
+                ADMIN hoặc HOMEOWNER với hóa đơn ISSUED của căn đang sở hữu. Giao dịch ở trạng thái PENDING và giữ các khoản
+                trong 24 giờ: khoản giữ không làm giảm công nợ nhưng giảm số còn có thể thanh toán (`payableAmount`).
+                `reference` do client sinh một lần cho mỗi lần bấm trả; gửi lại cùng `reference` và cùng nội dung trả `200`
+                với giao dịch đã tạo.
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [reference, method, allocations]
+                            properties:
+                                reference:
+                                    type: string
+                                    pattern: "^[A-Za-z0-9_-]{8,100}$"
+                                    description: Mã client sinh để chống tạo trùng, ví dụ UUID
+                                method: { type: string, enum: [BANK_TRANSFER, CASH] }
+                                allocations:
+                                    type: array
+                                    minItems: 1
+                                    maxItems: 50
+                                    items:
+                                        type: object
+                                        required: [invoiceId, amount]
+                                        properties:
+                                            invoiceId: { $ref: "#/components/schemas/BlueMoonId" }
+                                            amount:
+                                                description: Số đồng nguyên dương
+                                                oneOf: [{ type: string }, { type: integer }]
+                                                example: "1000000"
+            responses:
+                "200":
+                    description: Giao dịch với `reference` này đã được tạo trước đó
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/PaymentResponse" }
+                "201":
+                    description: Đã tạo giao dịch PENDING
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/PaymentResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "409":
+                    description: >-
+                        ALLOCATION_REJECTED với `fields` như `allocations[1].amount` và lý do INVOICE_NOT_FOUND,
+                        INVOICE_NOT_PAYABLE hoặc EXCEEDS_PAYABLE; PAYMENT_REFERENCE_USED khi `reference` thuộc giao dịch khác.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "413": { $ref: "#/components/responses/PayloadTooLarge" }
+                "500": { $ref: "#/components/responses/InternalError" }
+        get:
+            operationId: listPayments
+            tags: [Payments]
+            summary: Danh sách giao dịch
+            description: >-
+                ADMIN xem mọi giao dịch. HOMEOWNER xem giao dịch có khoản phân bổ vào căn đang sở hữu, và chỉ thấy các khoản đó.
+            parameters:
+                - name: status
+                  in: query
+                  schema: { type: string, enum: [PENDING, SUCCEEDED, FAILED, CANCELLED, EXPIRED] }
+            responses:
+                "200":
+                    description: Giao dịch mới nhất trước
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/Payment" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /payments/{paymentId}:
+        get:
+            operationId: getPayment
+            tags: [Payments]
+            summary: Chi tiết giao dịch
+            parameters:
+                - name: paymentId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            responses:
+                "200":
+                    description: Giao dịch
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/PaymentResponse" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: PAYMENT_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /payments/{paymentId}/confirm:
+        post:
+            operationId: confirmPayment
+            tags: [Payments]
+            summary: Admin xác nhận đã nhận tiền
+            description: >-
+                Chỉ ADMIN. `providerReference` là mã giao dịch ngân hàng hoặc số phiếu thu tiền mặt, mỗi mã chỉ xác nhận được một giao dịch. Chuyển PENDING sang SUCCEEDED, lưu người xác nhận và thời điểm. Gửi lại cùng mã trả `200` và không đổi kết quả.
+            parameters:
+                - name: paymentId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [providerReference]
+                            properties:
+                                providerReference: { type: string, description: Mã giao dịch ngân hàng hoặc số phiếu thu }
+            responses:
+                "200":
+                    description: Trạng thái mới của giao dịch
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/PaymentResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: PAYMENT_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "409":
+                    description: >-
+                        PAYMENT_ALREADY_CONFIRMED khi đã xác nhận bằng mã khác; PROVIDER_REFERENCE_USED; PAYMENT_NOT_PENDING; PAYMENT_EXPIRED; EXCEEDS_OUTSTANDING.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /payments/{paymentId}/reject:
+        post:
+            operationId: rejectPayment
+            tags: [Payments]
+            summary: Admin từ chối giao dịch
+            description: >-
+                Chỉ ADMIN. Chuyển PENDING sang FAILED và giải phóng khoản giữ. Gửi lại trả `200`.
+            parameters:
+                - name: paymentId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [reason]
+                            properties:
+                                reason: { type: string, description: Lý do từ chối, tối đa 500 ký tự }
+            responses:
+                "200":
+                    description: Trạng thái mới của giao dịch
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/PaymentResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: PAYMENT_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "409":
+                    description: >-
+                        PAYMENT_NOT_PENDING hoặc PAYMENT_EXPIRED.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /payments/{paymentId}/cancel:
+        post:
+            operationId: cancelPayment
+            tags: [Payments]
+            summary: Hủy giao dịch đang chờ
+            description: >-
+                Người tạo giao dịch hoặc ADMIN. Chuyển PENDING sang CANCELLED và giải phóng khoản giữ. Gửi lại trả `200`.
+            parameters:
+                - name: paymentId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            responses:
+                "200":
+                    description: Trạng thái mới của giao dịch
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/PaymentResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: PAYMENT_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "409":
+                    description: >-
+                        PAYMENT_NOT_PENDING hoặc PAYMENT_EXPIRED.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
 components:
     securitySchemes:
         bearerAuth:
@@ -1483,7 +1714,7 @@ components:
 
         InvoiceSummary:
             type: object
-            required: [id, invoiceNumber, apartmentId, apartmentNumber, period, status, issuedAt, issuedBy, dueDate, totalAmount, paidAmount, outstandingAmount, paymentStatus]
+            required: [id, invoiceNumber, apartmentId, apartmentNumber, period, status, issuedAt, issuedBy, dueDate, totalAmount, paidAmount, outstandingAmount, pendingAmount, payableAmount, paymentStatus]
             properties:
                 id: { type: string }
                 invoiceNumber: { type: string }
@@ -1500,7 +1731,9 @@ components:
                 dueDate: { type: string, format: date }
                 totalAmount: { type: string, example: "1139000" }
                 paidAmount: { type: string, example: "0" }
-                outstandingAmount: { type: string, example: "1139000" }
+                outstandingAmount: { type: string, example: "1139000", description: Công nợ, chỉ giảm khi giao dịch SUCCEEDED }
+                pendingAmount: { type: string, example: "0", description: Đang được giữ bởi giao dịch PENDING chưa hết hạn }
+                payableAmount: { type: string, example: "1139000", description: Còn có thể đưa vào giao dịch mới }
                 paymentStatus: { type: string, enum: [NOT_PAYABLE, UNPAID, PARTIALLY_PAID, PAID, OVERPAID] }
 
         Invoice:
@@ -1518,6 +1751,56 @@ components:
             required: [data]
             properties:
                 data: { $ref: "#/components/schemas/Invoice" }
+
+        Payment:
+            type: object
+            required: [id, reference, method, status, amount, initiatedAt, expiresAt, confirmedAt, providerReference, failureReason, allocations]
+            properties:
+                id: { type: string }
+                reference: { type: string }
+                method: { type: string, enum: [BANK_TRANSFER, CASH] }
+                status:
+                    type: string
+                    enum: [PENDING, SUCCEEDED, FAILED, CANCELLED, EXPIRED]
+                    description: PENDING đã quá `expiresAt` được trả là EXPIRED.
+                amount:
+                    type: string
+                    description: Tổng giao dịch với ADMIN; với HOMEOWNER là tổng các khoản thuộc căn đang sở hữu.
+                initiatedBy:
+                    type: [object, "null"]
+                    description: Chỉ trả cho ADMIN.
+                    properties:
+                        id: { type: string }
+                        displayName: { type: string }
+                initiatedAt: { type: string, format: date-time }
+                expiresAt: { type: [string, "null"], format: date-time }
+                confirmedAt: { type: [string, "null"], format: date-time }
+                providerReference: { type: [string, "null"] }
+                failureReason: { type: [string, "null"] }
+                resolvedBy:
+                    type: [object, "null"]
+                    description: Admin đã xác nhận hoặc từ chối. Chỉ trả cho ADMIN.
+                    properties:
+                        id: { type: string }
+                        displayName: { type: string }
+                allocations:
+                    type: array
+                    items:
+                        type: object
+                        required: [invoiceId, invoiceNumber, apartmentId, apartmentNumber, period, amount]
+                        properties:
+                            invoiceId: { type: string }
+                            invoiceNumber: { type: string }
+                            apartmentId: { type: [string, "null"] }
+                            apartmentNumber: { type: [string, "null"] }
+                            period: { type: string }
+                            amount: { type: string }
+
+        PaymentResponse:
+            type: object
+            required: [data]
+            properties:
+                data: { $ref: "#/components/schemas/Payment" }
 
         Error:
             type: object

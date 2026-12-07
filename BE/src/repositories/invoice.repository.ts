@@ -30,7 +30,7 @@ const invoiceSelect = {
         orderBy: { invoice_item_id: "asc" },
     },
     payment_allocation: {
-        select: { allocated_amount: true, payment: { select: { status: true } } },
+        select: { allocated_amount: true, payment: { select: { status: true, expires_at: true } } },
     },
 } as const;
 

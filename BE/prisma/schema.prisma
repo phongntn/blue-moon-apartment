@@ -416,7 +416,9 @@ model payment {
   expires_at              DateTime?            @db.Timestamptz(6)
   provider_reference      String?              @db.VarChar(150)
   failure_reason          String?
-  user_account            user_account         @relation(fields: [initiated_by_account_id], references: [account_id], onDelete: NoAction, onUpdate: NoAction)
+  resolved_by_account_id  BigInt?
+  user_account            user_account         @relation("payment_initiated_by", fields: [initiated_by_account_id], references: [account_id], onDelete: NoAction, onUpdate: NoAction)
+  resolved_by             user_account?        @relation("payment_resolved_by", fields: [resolved_by_account_id], references: [account_id], onDelete: NoAction, onUpdate: NoAction)
   payment_allocation      payment_allocation[]
 
   @@unique([payment_method, provider_reference])
@@ -601,7 +603,8 @@ model user_account {
   parking_registration_parking_registration_submitted_by_account_idTouser_account parking_registration[]     @relation("parking_registration_submitted_by_account_idTouser_account")
   parking_session_parking_session_checked_in_by_account_idTouser_account          parking_session[]          @relation("parking_session_checked_in_by_account_idTouser_account")
   parking_session_parking_session_checked_out_by_account_idTouser_account         parking_session[]          @relation("parking_session_checked_out_by_account_idTouser_account")
-  payment                                                                         payment[]
+  payment                                                                         payment[]                  @relation("payment_initiated_by")
+  payment_resolved                                                                payment[]                  @relation("payment_resolved_by")
   request_history                                                                 request_history[]
   service_request                                                                 service_request[]
   shift_assignment                                                                shift_assignment[]
