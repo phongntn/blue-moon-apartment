@@ -53,6 +53,11 @@ Health check cần trả `{"status":"ok","database":"connected"}`. Đặt biến
 | 32 | Đăng nhập `kythuat`, gọi `GET /facilities` và `GET /invoices`. | 5 thiết bị `OPERATIONAL` kèm `lastChange`; hóa đơn trả `403`. Hùng xem thiết bị thấy `lastChange: null`. |
 | 33 | Kỹ thuật viên chuyển ELV-01 sang `BROKEN` và Admin chuyển sang `MAINTENANCE`, cùng `expectedStatus: "OPERATIONAL"`. | Một `200`, một `409 STATUS_CHANGED`. Chi tiết thiết bị có 2 dòng lịch sử, dòng mới nhất bằng trạng thái hiện tại. |
 | 34 | Admin `POST /facilities` mã `CAM-01`, rồi gửi lại cùng mã. | `201` kèm 1 dòng lịch sử; lần sau `409 FACILITY_CODE_USED`. |
+| 35 | Hùng đăng ký xe `30a-123.45` cho A101; Admin duyệt và cấp vé tháng hiện tại hai lần. | `201 PENDING`, biển số `30A12345`; vé cấp lần đầu `201`, lần sau `200` và vẫn 1 vé. |
+| 36 | `baove` cho xe `30A12345` vào B1-CAR ô C01, rồi cho vào lần nữa. | `201` vé `MONTHLY`; lần sau `409 VEHICLE_ALREADY_INSIDE`. |
+| 37 | Còn 1 chỗ ở B1-CAR, cho hai xe khách vào cùng lúc. | Một `201 TRIP_CAR`, một `409 AREA_FULL`; `GET /parking-areas` báo `available: 0`. |
+| 38 | Gọi xe ra hai lần cho xe khách. | Cả hai `200`, `fee: "30000"`, cùng số phiếu; chỉ một lần thu. |
+| 39 | Cho vé tháng hết hạn (sửa `valid_until` trong database), rồi cho xe `30A12345` ra. | `200`, `fee: "30000"`; ô C01 được giải phóng. |
 
 Lấy ID tài khoản Lan từ `data.user.id` lúc đăng nhập. Xem [payload gán và chuyển chủ](api-guide.md#gán-và-chuyển-chủ-từ-desktop) để nhập đúng kiểu dữ liệu.
 
