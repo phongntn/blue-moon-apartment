@@ -31,6 +31,11 @@ Các path trong bảng tính từ `/api/v1`.
 | `POST /apartments/{apartmentId}/invoices` | `ADMIN` | `201`, phát hành hóa đơn của kỳ. Phát hành lại cùng kỳ trả `200` với hóa đơn đã có. |
 | `GET /invoices` | `ADMIN`, `HOMEOWNER` | `200`, danh sách hóa đơn theo quyền, lọc theo `apartmentId`, `period`, `status`. |
 | `GET /invoices/{invoiceId}` | `ADMIN`, `HOMEOWNER` có quyền hiện tại với căn | `200`, chi tiết hóa đơn kèm các dòng phí. |
+| `POST /payments` | `ADMIN`, `HOMEOWNER` với hóa đơn của căn đang sở hữu | `201`, tạo giao dịch chờ xác nhận và giữ các khoản. Gửi lại cùng `reference` trả `200`. |
+| `GET /payments`, `GET /payments/{paymentId}` | `ADMIN`, `HOMEOWNER` | `200`, giao dịch theo quyền. Chủ nhà chỉ thấy khoản thuộc căn đang sở hữu. |
+| `POST /payments/{paymentId}/confirm` | `ADMIN` | `200`, xác nhận đã nhận tiền với mã giao dịch hoặc số phiếu thu. Gửi lại cùng mã không đổi kết quả. |
+| `POST /payments/{paymentId}/reject` | `ADMIN` | `200`, từ chối và giải phóng khoản giữ. |
+| `POST /payments/{paymentId}/cancel` | Người tạo giao dịch, `ADMIN` | `200`, hủy giao dịch đang chờ. |
 
 ## Đăng nhập và đọc dữ liệu
 
@@ -131,6 +136,16 @@ Trong dữ liệu cư trú, `id` là ID lần cư trú, còn `resident.id` là I
 - Nhấn phát hành hai lần, hoặc hai Admin phát hành cùng lúc, đều chỉ tạo một hóa đơn; request sau nhận `200` với hóa đơn đã có. Gửi `dueDate` khác hóa đơn đã có trả `409 INVOICE_ALREADY_ISSUED`.
 - Chủ nhà thấy hóa đơn của các căn đang sở hữu, kể cả các kỳ trước khi nhận căn. Chủ cũ không còn xem được sau khi chuyển chủ. Hóa đơn ngoài quyền trả `404 INVOICE_NOT_FOUND`.
 - `paidAmount`, `outstandingAmount` và `paymentStatus` tính từ các khoản thanh toán thành công. Khi chưa có thanh toán, số còn nợ bằng tổng tiền.
+
+## Thanh toán và công nợ
+
+- Không dùng cổng thanh toán. Chủ nhà chuyển khoản hoặc nộp tiền mặt, rồi Admin xác nhận thủ công trên desktop. Chỉ `ADMIN` được xác nhận hoặc từ chối.
+- Bằng chứng là `providerReference`: mã giao dịch ngân hàng với `BANK_TRANSFER`, số phiếu thu với `CASH`. Mỗi mã chỉ xác nhận được một giao dịch. Backend lưu người xác nhận và thời điểm.
+- Trạng thái: `PENDING` → `SUCCEEDED` khi Admin xác nhận; → `FAILED` khi Admin từ chối; → `CANCELLED` khi người tạo hủy; → `EXPIRED` sau 24 giờ chưa xác nhận. Chỉ `PENDING` mới chuyển được.
+- Khi tạo giao dịch, gửi `reference` là mã client tự sinh (ví dụ UUID) cho mỗi lần bấm trả, và `allocations` gồm từng hóa đơn với số tiền trả. Số tiền là đồng nguyên dương và không vượt `payableAmount` của hóa đơn.
+- Gửi lại sau timeout với cùng `reference` và nội dung trả `200` với giao dịch đã tạo, không tạo thêm.
+- Trên hóa đơn, `outstandingAmount` là công nợ và chỉ giảm khi giao dịch `SUCCEEDED`. `pendingAmount` là phần đang được giữ bởi giao dịch chờ. `payableAmount = outstandingAmount − pendingAmount` là số còn đưa được vào giao dịch mới. Khi giao dịch thất bại, bị hủy hoặc hết hạn, khoản giữ được giải phóng.
+- Hai giao dịch đồng thời trên cùng hóa đơn được xử lý lần lượt, nên tổng giữ không vượt số còn nợ. Giao dịch có thể trả nhiều hóa đơn của nhiều căn; chủ nhà chỉ thấy các khoản thuộc căn đang sở hữu và không thấy người tạo.
 
 ### Đánh dấu trường lỗi
 

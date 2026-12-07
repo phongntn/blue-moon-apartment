@@ -19,6 +19,7 @@ services:
             - ./migrations/005_auth_session.sql:/docker-entrypoint-initdb.d/005_auth_session.sql:ro
             - ./migrations/006_fee_rate_periods.sql:/docker-entrypoint-initdb.d/006_fee_rate_periods.sql:ro
             - ./migrations/007_invoice_whole_vnd.sql:/docker-entrypoint-initdb.d/007_invoice_whole_vnd.sql:ro
+            - ./migrations/008_payment_confirmation.sql:/docker-entrypoint-initdb.d/008_payment_confirmation.sql:ro
             - ./seed.sql:/docker-entrypoint-initdb.d/900_seed.sql:ro
         healthcheck:
             test:
