@@ -20,8 +20,42 @@ export function createSignInController(authService: AuthService): RequestHandler
       );
     }
 
-    const { accessToken, expiresIn, user } = result;
-    response.json({ data: { accessToken, expiresIn, user } });
+    const { kind: _kind, ...data } = result;
+    response.json({ data });
+  };
+}
+
+export function createRefreshController(authService: AuthService): RequestHandler {
+  return async (request, response) => {
+    const result = await authService.refresh(request.body);
+
+    if (result.kind === "invalid-input") {
+      return sendError(response, 400, "INVALID_INPUT", "A valid refresh token is required.");
+    }
+
+    if (result.kind === "invalid-refresh-token") {
+      return sendError(
+        response,
+        401,
+        "INVALID_REFRESH_TOKEN",
+        "The session has expired or was signed out. Sign in again.",
+      );
+    }
+
+    const { kind: _kind, ...data } = result;
+    response.json({ data });
+  };
+}
+
+export function createSignOutController(authService: AuthService): RequestHandler {
+  return async (request, response) => {
+    const result = await authService.signOut(request.body);
+
+    if (result === "invalid-input") {
+      return sendError(response, 400, "INVALID_INPUT", "A valid refresh token is required.");
+    }
+
+    response.status(204).end();
   };
 }
 
