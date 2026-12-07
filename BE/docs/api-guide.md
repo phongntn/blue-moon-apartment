@@ -45,6 +45,9 @@ Các path trong bảng tính từ `/api/v1`.
 | `POST /announcements`, `PUT /announcements/{announcementId}` | `ADMIN` | Tạo (`201`) hoặc sửa nháp (`200`). |
 | `POST /announcements/{announcementId}/publish`, `/archive` | `ADMIN` | `200`, đăng hoặc lưu trữ. Gửi lại không đổi kết quả. |
 | `POST /announcements/{announcementId}/read` | `HOMEOWNER` | `200`, đánh dấu đã đọc. |
+| `GET /facilities`, `GET /facilities/{facilityId}` | `ADMIN`, `TECHNICIAN`; `HOMEOWNER` chỉ xem trạng thái | `200`, thiết bị, lần đổi gần nhất và lịch sử. |
+| `POST /facilities` | `ADMIN` | `201`, thêm thiết bị. |
+| `POST /facilities/{facilityId}/status` | `ADMIN`, `TECHNICIAN` | `200`, trạng thái mới kèm dòng lịch sử. |
 
 ## Đăng nhập và đọc dữ liệu
 
@@ -173,6 +176,14 @@ Trong dữ liệu cư trú, `id` là ID lần cư trú, còn `resident.id` là I
 - Admin trả lời mà không đổi trạng thái bằng `POST .../replies`. Mọi thao tác nằm trong `history` với người làm, thời điểm, nội dung và trạng thái trước, sau. Mobile hiển thị tiến độ từ `history` và dùng `lastUpdatedAt` để biết có cập nhật mới. Backend chưa gửi push notification.
 - Thông báo có `audience`: `ALL` cho cả tòa, `APARTMENTS` cho các căn trong `apartmentIds`. Chủ nhà chỉ thấy thông báo `PUBLISHED`, chưa quá `expiresAt` và gửi cả tòa hoặc gửi căn đang sở hữu. Trả lời riêng cho từng căn đi qua phản ánh, không qua thông báo.
 - Thông báo tạo ở dạng nháp, trừ khi gửi `publish: true`. Chỉ nháp mới sửa được; sửa thì gửi lại toàn bộ nội dung. `readAt` là lần đầu chủ nhà mở, để mobile hiện chưa đọc.
+
+## Tình trạng thiết bị
+
+- Vai trò mới `TECHNICIAN` (kỹ thuật viên), tài khoản mẫu `kythuat`. Kỹ thuật viên chỉ dùng được API thiết bị; các API khác trả `403`.
+- Trạng thái: `OPERATIONAL` (hoạt động), `MAINTENANCE` (đang bảo trì), `BROKEN` (hỏng), `OUT_OF_SERVICE` (ngừng sử dụng). Chuyển giữa các trạng thái nào cũng được, nhưng sang `BROKEN` hoặc `OUT_OF_SERVICE` phải có `note`.
+- Admin và kỹ thuật viên thấy ai đổi, lúc nào, ghi chú gì (`lastChange`, `history`). Chủ nhà chỉ thấy thiết bị có đang hoạt động không.
+- Mỗi lần cập nhật gửi `expectedStatus` là trạng thái đang hiển thị. Hai người cùng cập nhật từ một trạng thái cũ thì người sau nhận `409 STATUS_CHANGED` và phải tải lại. Gửi lại đúng thay đổi vừa làm trả `200`.
+- Trạng thái hiện tại chỉ đổi qua một dòng lịch sử; database từ chối dòng lịch sử không bắt đầu từ trạng thái hiện tại.
 
 ### Đánh dấu trường lỗi
 

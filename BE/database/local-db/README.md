@@ -11,7 +11,7 @@ docker compose up -d --wait
 docker compose exec db psql -U blue_moon -d blue_moon
 ```
 
-Lần đầu trên volume trống, PostgreSQL chạy schema gốc → migration 002 → migration 003 → migration 004 → migration 005 → migration 006 → migration 007 → migration 008 → migration 009 → `seed.sql`. Các lần khởi động sau dùng lại volume. PostgreSQL nghe trên `127.0.0.1:55432`. Nếu cổng đã được dùng, sao chép `.env.example` thành `.env` và sửa `BLUE_MOON_DB_PORT`.
+Lần đầu trên volume trống, PostgreSQL chạy schema gốc → migration 002 → migration 003 → migration 004 → migration 005 → migration 006 → migration 007 → migration 008 → migration 009 → migration 010 → `seed.sql`. Các lần khởi động sau dùng lại volume. PostgreSQL nghe trên `127.0.0.1:55432`. Nếu cổng đã được dùng, sao chép `.env.example` thành `.env` và sửa `BLUE_MOON_DB_PORT`.
 
 Thêm `--profile app` trước `up` để chạy cả backend trong Docker. API mặc định nghe trên `127.0.0.1:3000` và kết nối PostgreSQL qua địa chỉ `db:5432` trong mạng Compose. Có thể đổi cổng API trên máy bằng `BLUE_MOON_API_PORT` trong `.env`.
 
@@ -151,5 +151,16 @@ Migration thất bại nếu có phản ánh đã đóng mà thiếu `closed_at`
 
 ```bash
 docker compose exec -T db psql -U blue_moon -d blue_moon -X -v ON_ERROR_STOP=1   < migrations/009_feedback_announcements.sql
+docker compose --profile app up --build -d --wait
+```
+
+## Áp migration 010 cho volume đang dùng
+
+Migration thất bại nếu đã có thiết bị mang trạng thái hoặc loại ngoài danh sách. Vai trò `TECHNICIAN`, tài khoản `kythuat` và thiết bị mẫu nằm trong `seed.sql`; chạy lại seed sau migration để thêm chúng.
+
+```bash
+docker compose exec -T db psql -U blue_moon -d blue_moon -X -v ON_ERROR_STOP=1 \
+  < migrations/010_facility_status.sql
+docker compose exec -T db psql -U blue_moon -d blue_moon -X -v ON_ERROR_STOP=1 < seed.sql
 docker compose --profile app up --build -d --wait
 ```
