@@ -1,5 +1,10 @@
 import express from "express";
-import { createSignInController, getCurrentUser } from "../controllers/auth.controller.ts";
+import {
+  createRefreshController,
+  createSignInController,
+  createSignOutController,
+  getCurrentUser,
+} from "../controllers/auth.controller.ts";
 import { disableCaching } from "../middleware/disable-caching.ts";
 import { createRequireAuth } from "../middleware/require-auth.ts";
 import type { AuthService } from "../services/auth.service.ts";
@@ -12,6 +17,18 @@ export function createAuthRouter(authService: AuthService) {
     disableCaching,
     express.json({ limit: "8kb" }),
     createSignInController(authService),
+  );
+  router.post(
+    "/auth/refresh",
+    disableCaching,
+    express.json({ limit: "8kb" }),
+    createRefreshController(authService),
+  );
+  router.post(
+    "/auth/logout",
+    disableCaching,
+    express.json({ limit: "8kb" }),
+    createSignOutController(authService),
   );
   router.get("/me", disableCaching, createRequireAuth(authService), getCurrentUser);
 

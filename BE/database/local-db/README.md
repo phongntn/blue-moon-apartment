@@ -11,7 +11,7 @@ docker compose up -d --wait
 docker compose exec db psql -U blue_moon -d blue_moon
 ```
 
-Lần đầu trên volume trống, PostgreSQL chạy schema gốc → migration 002 → migration 003 → migration 004 → `seed.sql`. Các lần khởi động sau dùng lại volume. PostgreSQL nghe trên `127.0.0.1:55432`. Nếu cổng đã được dùng, sao chép `.env.example` thành `.env` và sửa `BLUE_MOON_DB_PORT`.
+Lần đầu trên volume trống, PostgreSQL chạy schema gốc → migration 002 → migration 003 → migration 004 → migration 005 → `seed.sql`. Các lần khởi động sau dùng lại volume. PostgreSQL nghe trên `127.0.0.1:55432`. Nếu cổng đã được dùng, sao chép `.env.example` thành `.env` và sửa `BLUE_MOON_DB_PORT`.
 
 Thêm `--profile app` trước `up` để chạy cả backend trong Docker. API mặc định nghe trên `127.0.0.1:3000` và kết nối PostgreSQL qua địa chỉ `db:5432` trong mạng Compose. Có thể đổi cổng API trên máy bằng `BLUE_MOON_API_PORT` trong `.env`.
 
@@ -90,3 +90,18 @@ docker compose exec -T db psql -U blue_moon -d blue_moon -X -v ON_ERROR_STOP=1 \
 ```
 
 Nếu dữ liệu lịch sử đã có khoảng chồng nhau, PostgreSQL báo lỗi và hoàn tác migration. Giữ file sao lưu, đối chiếu các bản ghi và sửa mốc theo dữ liệu nghiệp vụ rồi chạy lại. Sau khi ràng buộc xuất hiện, khởi động lại backend với `docker compose --profile app up --build -d --wait`.
+
+## Áp migration 005 cho volume đang dùng
+
+Nếu volume đã có migration 004, sao lưu như mục trên rồi kiểm tra bảng phiên đã có chưa.
+
+```bash
+docker compose exec -T db psql -U blue_moon -d blue_moon -X -c   "SELECT to_regclass('blue_moon.auth_session');"
+```
+
+Nếu kết quả rỗng, áp migration một lần rồi khởi động lại backend. Sau khi nâng cấp, mọi access token cũ không có claim `sid` sẽ bị từ chối, nên người dùng cần đăng nhập lại.
+
+```bash
+docker compose exec -T db psql -U blue_moon -d blue_moon -X -v ON_ERROR_STOP=1   < migrations/005_auth_session.sql
+docker compose --profile app up --build -d --wait
+```
