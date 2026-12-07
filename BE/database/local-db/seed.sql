@@ -54,4 +54,22 @@ WHERE r.identity_number = 'LOCAL-A101-RESIDENT'
       SELECT 1 FROM residency existing WHERE existing.resident_id = r.resident_id
   );
 
+INSERT INTO fee_type (fee_code, fee_name, description)
+VALUES
+    ('ELECTRICITY', 'Tiền điện', 'Tính theo kWh tiêu thụ trong kỳ'),
+    ('WATER', 'Tiền nước', 'Tính theo m3 tiêu thụ trong kỳ')
+ON CONFLICT (fee_code) DO NOTHING;
+
+-- Biểu phí mẫu đổi giá từ kỳ 2026-07. Dùng cho bộ tính tay trong docs/billing-dataset.md.
+INSERT INTO fee_rate (fee_type_id, unit, unit_price, effective_from, effective_until)
+SELECT ft.fee_type_id, fixture.unit, fixture.unit_price, fixture.effective_from, fixture.effective_until
+FROM (VALUES
+    ('ELECTRICITY', 'kWh', 3500.0000, DATE '2026-01-01', DATE '2026-07-01'),
+    ('ELECTRICITY', 'kWh', 3800.0000, DATE '2026-07-01', NULL::date),
+    ('WATER', 'm3', 15000.0000, DATE '2026-01-01', DATE '2026-07-01'),
+    ('WATER', 'm3', 18000.0000, DATE '2026-07-01', NULL::date)
+) AS fixture(fee_code, unit, unit_price, effective_from, effective_until)
+JOIN fee_type ft ON ft.fee_code = fixture.fee_code
+WHERE NOT EXISTS (SELECT 1 FROM fee_rate existing WHERE existing.fee_type_id = ft.fee_type_id);
+
 COMMIT;

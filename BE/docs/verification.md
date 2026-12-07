@@ -33,6 +33,11 @@ Health check cần trả `{"status":"ok","database":"connected"}`. Đặt biến
 | 12 | Refresh với body `{}` hoặc `{"refreshToken":"abc"}`. | `400 INVALID_INPUT`. |
 | 13 | Login `admin` hai lần để có phiên A và B (hai thiết bị). Logout phiên A, rồi gọi `/me` bằng access token của A và B, sau đó refresh phiên B. | `/me` của A trả `401 UNAUTHORIZED`; `/me` của B trả `200`; refresh B trả `200`. |
 | 14 | Login `admin`, gửi đồng thời hai `POST /auth/refresh` với cùng refresh token. | Một request trả `200`, request còn lại trả `401 INVALID_REFRESH_TOKEN`, và phiên đó kết thúc. |
+| 15 | Nhập 8 dòng của [bộ dữ liệu tính tay](billing-dataset.md) cho A102 bằng admin. | Mỗi dòng `201`; `consumption`, `charge.unitPrice` và `charge.amount` khớp bảng. |
+| 16 | Gửi lại dòng 8 với cùng chỉ số, rồi với `currentReading` khác. | Lần đầu `200` và danh sách vẫn 8 dòng; lần sau `409 READING_ALREADY_EXISTS` với `fields` trỏ vào `period`. |
+| 17 | Gửi body `{}`; gửi `currentReading` thấp hơn chỉ số kỳ trước; ghi lần đầu cho A103 mà thiếu `previousReading`. | `400 INVALID_INPUT`; `fields` lần lượt có `REQUIRED` cho ba trường, `BELOW_PREVIOUS_READING`, `REQUIRED_FOR_FIRST_READING`. |
+| 18 | Dùng token Hùng ghi chỉ số A102; dùng token Lan đọc chỉ số A102. | `403 FORBIDDEN`; `404 APARTMENT_NOT_FOUND`. |
+| 19 | Admin thêm đơn giá điện `{"unitPrice":"4000","effectiveFrom":"2027-01-01"}`, gửi lại lần nữa, rồi xem `GET /fee-types`. | `201` rồi `200`; đơn giá 3.800 có `effectiveUntil` là `2027-01-01`, `currentRate` vẫn 3.800. |
 
 Lấy ID tài khoản Lan từ `data.user.id` lúc đăng nhập. Xem [payload gán và chuyển chủ](api-guide.md#gán-và-chuyển-chủ-từ-desktop) để nhập đúng kiểu dữ liệu.
 
