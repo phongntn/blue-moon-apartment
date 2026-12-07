@@ -8,7 +8,8 @@ import { createAuthRouter } from "./routes/auth.routes.ts";
 import { createFacilityRouter } from "./routes/facility.routes.ts";
 import { createFeeRouter } from "./routes/fee.routes.ts";
 import { createInvoiceRouter } from "./routes/invoice.routes.ts";
-import { createPaymentRouter } from "./routes/payment.routes.ts";
+import { createPaymentRouter } from "./routes/payment.routes.ts"; 
+import { createParkingRouter } from "./routes/parking.routes.ts";
 import { createResidencyRouter } from "./routes/residency.routes.ts";
 import { createServiceRequestRouter } from "./routes/service-request.routes.ts";
 import { createUtilityReadingRouter } from "./routes/utility-reading.routes.ts";
@@ -30,6 +31,7 @@ export function createApp(signingKey: Uint8Array) {
     app.use("/api/v1", createServiceRequestRouter(authService));
     app.use("/api/v1", createAnnouncementRouter(authService));
     app.use("/api/v1", createFacilityRouter(authService));
+    app.use("/api/v1", createParkingRouter(authService));
     app.use(handleRequestError);
 
     return app;

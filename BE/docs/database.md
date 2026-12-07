@@ -16,10 +16,11 @@ Blue Moon dùng PostgreSQL 18. Tên database local và schema ứng dụng đề
 | [Migration 008](../database/local-db/migrations/008_payment_confirmation.sql) | Thêm người xác nhận hoặc từ chối giao dịch; giao dịch `SUCCEEDED` phải có mã chứng từ và người xác nhận. |
 | [Migration 009](../database/local-db/migrations/009_feedback_announcements.sql) | Ràng buộc trạng thái đóng của phản ánh và loại dòng lịch sử; thêm phạm vi nhận thông báo, bảng `announcement_apartment` và `announcement_read`. |
 | [Migration 010](../database/local-db/migrations/010_facility_status.sql) | Giới hạn trạng thái và loại thiết bị; trigger ghi trạng thái hiện tại theo dòng lịch sử mới. |
+| [Migration 011](../database/local-db/migrations/011_parking.sql) | Loại xe cho xe và khu đỗ; phí lượt ở loại vé; một đăng ký đang hiệu lực mỗi xe; một vé tháng mỗi tháng. |
 | [Seed](../database/local-db/seed.sql) | Tạo tài khoản, căn hộ, gán chủ và cư trú mẫu để kiểm tra. |
 | [Prisma schema](../prisma/schema.prisma) | Ánh xạ các bảng để code TypeScript truy vấn qua Prisma Client. |
 
-Khi tạo một volume trống, Docker Compose chạy baseline → migration 002 → migration 003 → migration 004 → migration 005 → migration 006 → migration 007 → migration 008 → migration 009 → migration 010 → seed. Khi khởi động lại volume đã có dữ liệu, PostgreSQL dùng schema hiện có và bỏ qua các script khởi tạo. `npx prisma generate` tạo client TypeScript từ `prisma/schema.prisma`. Thay đổi cấu trúc PostgreSQL được áp bằng SQL. [Cấu hình Compose](../database/local-db/compose.yaml) · [Cấu hình Prisma](../prisma.config.ts)
+Khi tạo một volume trống, Docker Compose chạy baseline → migration 002 → migration 003 → migration 004 → migration 005 → migration 006 → migration 007 → migration 008 → migration 009 → migration 010 → migration 011 → seed. Khi khởi động lại volume đã có dữ liệu, PostgreSQL dùng schema hiện có và bỏ qua các script khởi tạo. `npx prisma generate` tạo client TypeScript từ `prisma/schema.prisma`. Thay đổi cấu trúc PostgreSQL được áp bằng SQL. [Cấu hình Compose](../database/local-db/compose.yaml) · [Cấu hình Prisma](../prisma.config.ts)
 
 Khi thêm một migration, cập nhật thứ tự khởi tạo trong Compose cho môi trường mới. Với volume đang dùng, sao lưu, xác nhận migration nào đã áp và chạy riêng migration còn thiếu trên từng môi trường. Kiểm tra cả trường hợp dựng mới và nâng schema từ dữ liệu đã có.
 
@@ -66,6 +67,10 @@ Thông báo dùng `announcement` với `audience`. Khi `audience = 'APARTMENTS'`
 ## Thiết bị
 
 `facility.current_status` chỉ đổi qua `facility_status_history`. Trigger `facility_status_history_apply` khóa thiết bị, kiểm tra `previous_status` bằng trạng thái hiện tại, rồi ghi `new_status` vào `facility`. Dòng đầu tiên có `previous_status` null và chỉ được có một. Vì vậy trạng thái hiện tại luôn bằng `new_status` của dòng lịch sử mới nhất. [Transaction cập nhật](../src/repositories/facility.repository.ts)
+
+## Gửi xe
+
+`parking_session` là một lượt gửi; `exit_time` null nghĩa là xe còn trong bãi. `uq_vehicle_open_session` chặn một xe có hai lượt chưa ra. Khi xe vào, backend khóa dòng `parking_area` rồi đếm lượt chưa ra, nên các xe vào cùng khu xếp hàng và không vượt `capacity`. Ô đỗ ghi ở `parking_space_usage`; `uq_space_open_usage` chặn hai xe cùng một ô. Khi xe ra, backend khóa lượt gửi; lượt đã ra thì trả lại kết quả cũ. Phí lượt lấy từ `ticket_type.trip_fee`. [Transaction gửi xe](../src/repositories/parking.repository.ts)
 
 ## Sử dụng volume local
 
