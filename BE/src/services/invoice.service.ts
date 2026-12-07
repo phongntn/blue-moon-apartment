@@ -1,6 +1,7 @@
 import { Prisma } from "../generated/prisma/client.ts";
 import type { FieldError } from "../middleware/error-handler.ts";
 import { pickRateForPeriod } from "../repositories/fee.repository.ts";
+import { isActiveHold } from "../repositories/payment.repository.ts";
 import {
     findInvoice,
     issueInvoice,
@@ -113,6 +114,11 @@ function invoiceSummary(row: InvoiceRow) {
         .filter((allocation) => allocation.payment.status === "SUCCEEDED")
         .reduce((sum, allocation) => sum.plus(allocation.allocated_amount), new Prisma.Decimal(0));
     const outstanding = row.document_status === "ISSUED" ? total.minus(paid) : new Prisma.Decimal(0);
+    // Pending payments do not reduce the debt; they only reserve part of it.
+    const now = new Date();
+    const held = row.payment_allocation
+        .filter((allocation) => isActiveHold(allocation.payment, now))
+        .reduce((sum, allocation) => sum.plus(allocation.allocated_amount), new Prisma.Decimal(0));
 
     return {
         id: row.invoice_id.toString(),
@@ -129,6 +135,8 @@ function invoiceSummary(row: InvoiceRow) {
         totalAmount: money(total),
         paidAmount: money(paid),
         outstandingAmount: money(outstanding),
+        pendingAmount: money(held),
+        payableAmount: money(Prisma.Decimal.max(outstanding.minus(held), 0)),
         paymentStatus: paymentStatus(row.document_status, total, paid),
     };
 }
