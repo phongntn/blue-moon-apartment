@@ -38,6 +38,10 @@ Health check cần trả `{"status":"ok","database":"connected"}`. Đặt biến
 | 17 | Gửi body `{}`; gửi `currentReading` thấp hơn chỉ số kỳ trước; ghi lần đầu cho A103 mà thiếu `previousReading`. | `400 INVALID_INPUT`; `fields` lần lượt có `REQUIRED` cho ba trường, `BELOW_PREVIOUS_READING`, `REQUIRED_FOR_FIRST_READING`. |
 | 18 | Dùng token Hùng ghi chỉ số A102; dùng token Lan đọc chỉ số A102. | `403 FORBIDDEN`; `404 APARTMENT_NOT_FOUND`. |
 | 19 | Admin thêm đơn giá điện `{"unitPrice":"4000","effectiveFrom":"2027-01-01"}`, gửi lại lần nữa, rồi xem `GET /fee-types`. | `201` rồi `200`; đơn giá 3.800 có `effectiveUntil` là `2027-01-01`, `currentRate` vẫn 3.800. |
+| 20 | Sau ca 15, gọi `GET /apartments/{A102}/invoice-preview?period=2026-07` bằng admin. | `issuable: true`; ba dòng phí quản lý 455000, tiền điện 684000, tiền nước 0; tổng 1139000. |
+| 21 | Phát hành kỳ đó, gửi lại cùng request, rồi gửi ba request phát hành kỳ 2026-08 cùng lúc. | `201` rồi `200` cùng `id`; ba request đồng thời chỉ tạo một hóa đơn `HD-202608-A102`. |
+| 22 | Sửa chỉ số điện 2026-07 của A102; thêm đơn giá điện mới; đọc lại hóa đơn 2026-07. | `409 READING_LOCKED`; tổng hóa đơn vẫn 1139000. |
+| 23 | Hùng và Lan gọi `GET /invoices`; Lan đọc chi tiết hóa đơn của A102. Sau đó chuyển A102 cho Lan và đọc lại bằng cả hai. | Trước chuyển: Hùng thấy, Lan nhận `404`. Sau chuyển: Lan đọc được hóa đơn cũ, Hùng nhận `404`. |
 
 Lấy ID tài khoản Lan từ `data.user.id` lúc đăng nhập. Xem [payload gán và chuyển chủ](api-guide.md#gán-và-chuyển-chủ-từ-desktop) để nhập đúng kiểu dữ liệu.
 

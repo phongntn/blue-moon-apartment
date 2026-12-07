@@ -244,7 +244,7 @@ model invoice_item {
   quantity           Decimal          @db.Decimal(18, 3)
   unit               String           @db.VarChar(50)
   unit_price         Decimal          @db.Decimal(18, 4)
-  line_amount        Decimal?         @default(dbgenerated("round((quantity * unit_price), 2)")) @db.Decimal(24, 2)
+  line_amount        Decimal?         @default(dbgenerated("round((quantity * unit_price), (0)::numeric)")) @db.Decimal(24, 2)
   fee_type           fee_type         @relation(fields: [fee_type_id], references: [fee_type_id], onDelete: NoAction, onUpdate: NoAction)
   invoice            invoice          @relation(fields: [invoice_id], references: [invoice_id], onDelete: NoAction, onUpdate: NoAction)
   utility_reading    utility_reading? @relation(fields: [utility_reading_id], references: [reading_id], onDelete: NoAction, onUpdate: NoAction)
