@@ -90,6 +90,20 @@ model apartment_status_history {
   @@index([apartment_id, changed_at], map: "ix_apartment_status_history")
 }
 
+model auth_session {
+  session_id          BigInt       @id @default(autoincrement())
+  account_id          BigInt
+  refresh_token_hash  String       @unique @db.Char(64)
+  previous_token_hash String?      @unique @db.Char(64)
+  created_at          DateTime     @default(now()) @db.Timestamptz(6)
+  last_used_at        DateTime     @default(now()) @db.Timestamptz(6)
+  expires_at          DateTime     @db.Timestamptz(6)
+  revoked_at          DateTime?    @db.Timestamptz(6)
+  user_account        user_account @relation(fields: [account_id], references: [account_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([account_id], map: "ix_auth_session_account_active", where: raw("(revoked_at IS NULL)"))
+}
+
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model business_household {
   business_household_id     BigInt            @id @default(autoincrement())
@@ -573,6 +587,7 @@ model user_account {
   last_login_at                                                                   DateTime?                  @db.Timestamptz(6)
   alert_recipient                                                                 alert_recipient[]
   announcement                                                                    announcement[]
+  auth_session                                                                    auth_session[]
   apartment_status_history                                                        apartment_status_history[]
   business_household                                                              business_household[]
   employee                                                                        employee?
