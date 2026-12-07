@@ -46,6 +46,10 @@ Health check cần trả `{"status":"ok","database":"connected"}`. Đặt biến
 | 25 | Gửi lại cùng request; gửi hai giao dịch 300.000 vào B cùng lúc. | Request lặp trả `200` cùng `id`. Hai giao dịch đồng thời: một `201`, một `409 ALLOCATION_REJECTED`. |
 | 26 | Admin xác nhận với `{"providerReference":"VCB-0001"}`, rồi gửi lại cùng request. | Hai lần đều `200 SUCCEEDED`. A còn nợ 0 (`PAID`), B còn 400.000 (`PARTIALLY_PAID`). |
 | 27 | Tạo giao dịch khác cho B và xác nhận bằng `VCB-0001`; sau đó từ chối giao dịch đó. | `409 PROVIDER_REFERENCE_USED`; từ chối trả `200 FAILED` và `payableAmount` của B trở lại 400.000. |
+| 28 | Hùng gửi `POST /service-requests` cho A101 với danh mục MAINTENANCE; gửi cho A103. | `201 NEW`, mã `PA-...`; A103 trả `403 APARTMENT_NOT_OWNED`. Lan mở phản ánh của Hùng nhận `404`. |
+| 29 | Hai Admin cùng gửi đổi trạng thái với `expectedStatus: "NEW"`, một sang `IN_PROGRESS`, một sang `REJECTED`. | Một `200`, một `409 STATUS_CHANGED`. |
+| 30 | Admin trả lời, rồi chuyển `RESOLVED` không có `note`, sau đó có `note`. | Trả lời `201`; thiếu `note` trả `400`; có `note` trả `200` và `closedAt` có giá trị. Hùng thấy đủ 4 dòng lịch sử. |
+| 31 | Admin đăng thông báo `ALL`, thông báo `APARTMENTS` cho A103 và nháp cho A101. | Hùng chỉ thấy thông báo cả tòa. Sau khi đăng nháp A101, Hùng thấy thêm thông báo này; Lan vẫn chỉ thấy thông báo cả tòa. |
 
 Lấy ID tài khoản Lan từ `data.user.id` lúc đăng nhập. Xem [payload gán và chuyển chủ](api-guide.md#gán-và-chuyển-chủ-từ-desktop) để nhập đúng kiểu dữ liệu.
 

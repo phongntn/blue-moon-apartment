@@ -36,6 +36,15 @@ Các path trong bảng tính từ `/api/v1`.
 | `POST /payments/{paymentId}/confirm` | `ADMIN` | `200`, xác nhận đã nhận tiền với mã giao dịch hoặc số phiếu thu. Gửi lại cùng mã không đổi kết quả. |
 | `POST /payments/{paymentId}/reject` | `ADMIN` | `200`, từ chối và giải phóng khoản giữ. |
 | `POST /payments/{paymentId}/cancel` | Người tạo giao dịch, `ADMIN` | `200`, hủy giao dịch đang chờ. |
+| `GET /request-categories` | `ADMIN`, `HOMEOWNER` | `200`, danh mục phản ánh đang dùng. |
+| `POST /service-requests` | `HOMEOWNER` với căn đang sở hữu | `201`, phản ánh mới `NEW` kèm mã `PA-...`. |
+| `GET /service-requests`, `GET /service-requests/{requestId}` | `ADMIN` xem tất cả; `HOMEOWNER` chỉ phản ánh mình gửi | `200`, danh sách hoặc chi tiết kèm dòng thời gian. |
+| `POST /service-requests/{requestId}/status` | `ADMIN`; `HOMEOWNER` chỉ để hủy phản ánh `NEW` của mình | `200`, trạng thái mới và dòng lịch sử mới. |
+| `POST /service-requests/{requestId}/replies` | `ADMIN` | `201`, thêm câu trả lời khi phản ánh chưa đóng. |
+| `GET /announcements`, `GET /announcements/{announcementId}` | `ADMIN`, `HOMEOWNER` | `200`, thông báo theo phạm vi nhận. |
+| `POST /announcements`, `PUT /announcements/{announcementId}` | `ADMIN` | Tạo (`201`) hoặc sửa nháp (`200`). |
+| `POST /announcements/{announcementId}/publish`, `/archive` | `ADMIN` | `200`, đăng hoặc lưu trữ. Gửi lại không đổi kết quả. |
+| `POST /announcements/{announcementId}/read` | `HOMEOWNER` | `200`, đánh dấu đã đọc. |
 
 ## Đăng nhập và đọc dữ liệu
 
@@ -146,6 +155,24 @@ Trong dữ liệu cư trú, `id` là ID lần cư trú, còn `resident.id` là I
 - Gửi lại sau timeout với cùng `reference` và nội dung trả `200` với giao dịch đã tạo, không tạo thêm.
 - Trên hóa đơn, `outstandingAmount` là công nợ và chỉ giảm khi giao dịch `SUCCEEDED`. `pendingAmount` là phần đang được giữ bởi giao dịch chờ. `payableAmount = outstandingAmount − pendingAmount` là số còn đưa được vào giao dịch mới. Khi giao dịch thất bại, bị hủy hoặc hết hạn, khoản giữ được giải phóng.
 - Hai giao dịch đồng thời trên cùng hóa đơn được xử lý lần lượt, nên tổng giữ không vượt số còn nợ. Giao dịch có thể trả nhiều hóa đơn của nhiều căn; chủ nhà chỉ thấy các khoản thuộc căn đang sở hữu và không thấy người tạo.
+
+## Phản ánh và thông báo
+
+- Chủ nhà gửi phản ánh cho căn đang sở hữu, chọn danh mục từ `GET /request-categories`. Chưa hỗ trợ đính kèm ảnh.
+- Chỉ người gửi và Admin xem được phản ánh. Chủ nhà khác, kể cả chủ mới của căn, nhận `404`.
+- Đường đi trạng thái:
+
+  | Từ | Sang | Ai |
+  | --- | --- | --- |
+  | `NEW` | `IN_PROGRESS`, `REJECTED` | Admin |
+  | `IN_PROGRESS` | `RESOLVED`, `REJECTED` | Admin |
+  | `NEW` | `CANCELLED` | Chủ nhà đã gửi |
+
+  `RESOLVED`, `REJECTED`, `CANCELLED` là kết thúc. Chuyển sang `RESOLVED` hoặc `REJECTED` phải có `note` để chủ nhà biết kết quả.
+- Mỗi lần đổi trạng thái gửi `expectedStatus` là trạng thái đang hiển thị. Nếu người khác đã đổi trước, API trả `409 STATUS_CHANGED`; tải lại phản ánh rồi quyết định tiếp. Gửi lại đúng thay đổi vừa làm sau timeout trả `200` và không ghi thêm lịch sử.
+- Admin trả lời mà không đổi trạng thái bằng `POST .../replies`. Mọi thao tác nằm trong `history` với người làm, thời điểm, nội dung và trạng thái trước, sau. Mobile hiển thị tiến độ từ `history` và dùng `lastUpdatedAt` để biết có cập nhật mới. Backend chưa gửi push notification.
+- Thông báo có `audience`: `ALL` cho cả tòa, `APARTMENTS` cho các căn trong `apartmentIds`. Chủ nhà chỉ thấy thông báo `PUBLISHED`, chưa quá `expiresAt` và gửi cả tòa hoặc gửi căn đang sở hữu. Trả lời riêng cho từng căn đi qua phản ánh, không qua thông báo.
+- Thông báo tạo ở dạng nháp, trừ khi gửi `publish: true`. Chỉ nháp mới sửa được; sửa thì gửi lại toàn bộ nội dung. `readAt` là lần đầu chủ nhà mở, để mobile hiện chưa đọc.
 
 ### Đánh dấu trường lỗi
 
