@@ -26,6 +26,11 @@ Health check cần trả `{"status":"ok","database":"connected"}`. Đặt biến
 | 5 | Gán A103 cho Lan bằng admin. Gửi lại cùng request; thử gửi bằng token Hùng. | Lần đầu `201`, lặp lại `409 APARTMENT_ALREADY_ASSIGNED`, token Hùng `403 FORBIDDEN`. |
 | 6 | Dùng admin chuyển A101 từ Hùng sang Lan với `expectedAssignmentId` đã lưu. Gửi lại request dùng ID cũ. | Chuyển chủ trả `201`; `previousAssignmentId` khớp ID cũ. Gửi lại trả `409 OWNERSHIP_CHANGED`. |
 | 7 | Dùng lại token từ ca 1 để xem danh sách và chi tiết A101. | Hùng chỉ thấy A102 và đọc A101 trả `404`. Lan thấy A101, A103 và đọc A101 trả `200`. Admin thấy Lan trong `currentOwnership` của A101. |
+| 8 | Login `admin`. Gọi `POST /auth/refresh` với `refreshToken` vừa nhận. | `200`, trả `accessToken` và `refreshToken` mới khác token cũ. `/me` bằng access token mới trả `200`. |
+| 9 | Refresh lại bằng refresh token cũ của ca 8, sau đó refresh bằng token mới. | Cả hai trả `401 INVALID_REFRESH_TOKEN`, vì dùng lại token cũ đã kết thúc phiên. |
+| 10 | Login lại, gọi `POST /auth/logout` với refresh token, rồi gọi `/me` bằng access token của phiên đó. | Logout `204`, `/me` trả `401 UNAUTHORIZED`. Logout lần nữa vẫn `204`. |
+| 11 | Login `hung`. Admin khóa tài khoản Hùng. Dùng token Hùng gọi `/me` và refresh. | `/me` trả `401 UNAUTHORIZED`, refresh trả `401 INVALID_REFRESH_TOKEN`. Chạy ca này sau cùng vì Hùng bị khóa. |
+| 12 | Refresh với body `{}` hoặc `{"refreshToken":"abc"}`. | `400 INVALID_INPUT`. |
 
 Lấy ID tài khoản Lan từ `data.user.id` lúc đăng nhập. Xem [payload gán và chuyển chủ](api-guide.md#gán-và-chuyển-chủ-từ-desktop) để nhập đúng kiểu dữ liệu.
 
