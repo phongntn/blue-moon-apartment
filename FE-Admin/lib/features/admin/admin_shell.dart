@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../../core/api_client.dart';
+import '../accounts/accounts_view.dart';
 import '../apartments/apartments_view.dart';
 import '../auth/login_screen.dart';
 
@@ -135,9 +136,11 @@ class _AdminShellState extends State<AdminShell> {
 
           // Workspace chính bên phải
           Expanded(
-            child: _selectedIndex == 2
-                ? ApartmentsView(apiClient: widget.apiClient)
-                : Padding(
+            child: _selectedIndex == 1
+                ? AccountsView(apiClient: widget.apiClient)
+                : _selectedIndex == 2
+                    ? ApartmentsView(apiClient: widget.apiClient)
+                    : Padding(
                     padding: const EdgeInsets.all(28),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
