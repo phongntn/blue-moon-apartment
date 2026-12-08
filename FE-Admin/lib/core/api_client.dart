@@ -4,12 +4,39 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'auth_session.dart';
 
+class ApiFieldError {
+  final String field;
+  final String reason;
+
+  ApiFieldError({required this.field, required this.reason});
+
+  factory ApiFieldError.fromJson(Map<String, dynamic> json) {
+    return ApiFieldError(
+      field: (json['field'] ?? '').toString(),
+      reason: (json['reason'] ?? '').toString(),
+    );
+  }
+}
+
 class ApiException implements Exception {
   final int statusCode;
   final String code;
   final String message;
+  final List<ApiFieldError> fields;
 
-  ApiException(this.statusCode, this.code, this.message);
+  ApiException(
+    this.statusCode,
+    this.code,
+    this.message, {
+    this.fields = const [],
+  });
+
+  String? reasonFor(String fieldName) {
+    for (final f in fields) {
+      if (f.field == fieldName) return f.reason;
+    }
+    return null;
+  }
 }
 
 class ApiClient {
@@ -201,10 +228,18 @@ class ApiClient {
 
   ApiException _toApiException(int statusCode, Map<String, dynamic> body) {
     final err = body['error'] as Map<String, dynamic>?;
+    final rawFields = err?['fields'] as List<dynamic>?;
+    final parsedFields = rawFields == null
+        ? const <ApiFieldError>[]
+        : rawFields
+            .whereType<Map<String, dynamic>>()
+            .map(ApiFieldError.fromJson)
+            .toList();
     return ApiException(
       statusCode,
       (err?['code'] as String?) ?? 'ERROR',
       (err?['message'] as String?) ?? 'Lỗi kết nối máy chủ.',
+      fields: parsedFields,
     );
   }
 }
