@@ -45,14 +45,39 @@ model alert_recipient {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model announcement {
-  announcement_id         BigInt        @id @default(autoincrement())
+  announcement_id         BigInt                   @id @default(autoincrement())
   published_by_account_id BigInt?
-  title                   String        @db.VarChar(250)
+  title                   String                   @db.VarChar(250)
   content                 String
-  status                  String        @default("DRAFT") @db.VarChar(20)
-  published_at            DateTime?     @db.Timestamptz(6)
-  expires_at              DateTime?     @db.Timestamptz(6)
-  user_account            user_account? @relation(fields: [published_by_account_id], references: [account_id], onDelete: NoAction, onUpdate: NoAction)
+  status                  String                   @default("DRAFT") @db.VarChar(20)
+  published_at            DateTime?                @db.Timestamptz(6)
+  expires_at              DateTime?                @db.Timestamptz(6)
+  audience                String                   @default("ALL") @db.VarChar(20)
+  created_at              DateTime                 @default(now()) @db.Timestamptz(6)
+  user_account            user_account?            @relation(fields: [published_by_account_id], references: [account_id], onDelete: NoAction, onUpdate: NoAction)
+  announcement_apartment  announcement_apartment[]
+  announcement_read       announcement_read[]
+}
+
+model announcement_apartment {
+  announcement_id BigInt
+  apartment_id    BigInt
+  announcement    announcement @relation(fields: [announcement_id], references: [announcement_id], onDelete: NoAction, onUpdate: NoAction)
+  apartment       apartment    @relation(fields: [apartment_id], references: [apartment_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([announcement_id, apartment_id])
+  @@index([apartment_id], map: "ix_announcement_apartment")
+}
+
+model announcement_read {
+  announcement_id BigInt
+  account_id      BigInt
+  read_at         DateTime     @default(now()) @db.Timestamptz(6)
+  announcement    announcement @relation(fields: [announcement_id], references: [announcement_id], onDelete: NoAction, onUpdate: NoAction)
+  user_account    user_account @relation(fields: [account_id], references: [account_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([announcement_id, account_id])
+  @@index([account_id], map: "ix_announcement_read_account")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -70,6 +95,7 @@ model apartment {
   parking_registration     parking_registration[]
   residency                residency[]
   service_request          service_request[]
+  announcement_apartment   announcement_apartment[]
   utility_reading          utility_reading[]
   visitor_visit            visitor_visit[]
 }
@@ -176,7 +202,9 @@ model facility_status_history {
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model fee_rate {
   fee_rate_id     BigInt    @id @default(autoincrement())
-  fee_type_id     BigInt    @unique(map: "uq_fee_rate_open", where: raw("(effective_until IS NULL)"))
+  /// uq_fee_rate_open (one open rate per fee type) is enforced in SQL only, so
+  /// Prisma keeps fee_type -> fee_rate as one-to-many rate history.
+  fee_type_id     BigInt
   unit            String    @db.VarChar(50)
   unit_price      Decimal   @db.Decimal(18, 4)
   effective_from  DateTime  @db.Date
@@ -193,7 +221,7 @@ model fee_type {
   fee_name     String         @db.VarChar(150)
   description  String?
   status       String         @default("ACTIVE") @db.VarChar(20)
-  fee_rate     fee_rate?
+  fee_rate     fee_rate[]
   invoice_item invoice_item[]
 }
 
@@ -242,7 +270,7 @@ model invoice_item {
   quantity           Decimal          @db.Decimal(18, 3)
   unit               String           @db.VarChar(50)
   unit_price         Decimal          @db.Decimal(18, 4)
-  line_amount        Decimal?         @default(dbgenerated("round((quantity * unit_price), 2)")) @db.Decimal(24, 2)
+  line_amount        Decimal?         @default(dbgenerated("round((quantity * unit_price), (0)::numeric)")) @db.Decimal(24, 2)
   fee_type           fee_type         @relation(fields: [fee_type_id], references: [fee_type_id], onDelete: NoAction, onUpdate: NoAction)
   invoice            invoice          @relation(fields: [invoice_id], references: [invoice_id], onDelete: NoAction, onUpdate: NoAction)
   utility_reading    utility_reading? @relation(fields: [utility_reading_id], references: [reading_id], onDelete: NoAction, onUpdate: NoAction)
@@ -287,6 +315,7 @@ model monthly_pass {
   parking_registration  parking_registration @relation(fields: [registration_id], references: [registration_id], onDelete: NoAction, onUpdate: NoAction)
   parking_session       parking_session[]
 
+  @@unique([registration_id, valid_from], map: "uq_pass_registration_month")
   @@index([registration_id], map: "ix_pass_registration")
 }
 
@@ -311,14 +340,15 @@ model ownership_assignment {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model parking_area {
-  parking_area_id BigInt            @id @default(autoincrement())
-  area_code       String            @unique @db.VarChar(50)
-  area_name       String            @db.VarChar(150)
-  floor_label     String            @db.VarChar(50)
-  capacity        Int
-  status          String            @default("ACTIVE") @db.VarChar(30)
-  parking_session parking_session[]
-  parking_space   parking_space[]
+  parking_area_id      BigInt            @id @default(autoincrement())
+  area_code            String            @unique @db.VarChar(50)
+  area_name            String            @db.VarChar(150)
+  floor_label          String            @db.VarChar(50)
+  capacity             Int
+  status               String            @default("ACTIVE") @db.VarChar(30)
+  allowed_vehicle_type String            @default("CAR") @db.VarChar(20)
+  parking_session      parking_session[]
+  parking_space        parking_space[]
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -414,7 +444,9 @@ model payment {
   expires_at              DateTime?            @db.Timestamptz(6)
   provider_reference      String?              @db.VarChar(150)
   failure_reason          String?
-  user_account            user_account         @relation(fields: [initiated_by_account_id], references: [account_id], onDelete: NoAction, onUpdate: NoAction)
+  resolved_by_account_id  BigInt?
+  user_account            user_account         @relation("payment_initiated_by", fields: [initiated_by_account_id], references: [account_id], onDelete: NoAction, onUpdate: NoAction)
+  resolved_by             user_account?        @relation("payment_resolved_by", fields: [resolved_by_account_id], references: [account_id], onDelete: NoAction, onUpdate: NoAction)
   payment_allocation      payment_allocation[]
 
   @@unique([payment_method, provider_reference])
@@ -569,6 +601,8 @@ model ticket_type {
   ticket_code     String            @unique @db.VarChar(50)
   ticket_name     String            @db.VarChar(100)
   description     String?
+  vehicle_type    String?           @db.VarChar(20)
+  trip_fee        Decimal?          @db.Decimal(18, 0)
   parking_session parking_session[]
 }
 
@@ -587,6 +621,7 @@ model user_account {
   last_login_at                                                                   DateTime?                  @db.Timestamptz(6)
   alert_recipient                                                                 alert_recipient[]
   announcement                                                                    announcement[]
+  announcement_read                                                               announcement_read[]
   auth_session                                                                    auth_session[]
   apartment_status_history                                                        apartment_status_history[]
   business_household                                                              business_household[]
@@ -599,7 +634,8 @@ model user_account {
   parking_registration_parking_registration_submitted_by_account_idTouser_account parking_registration[]     @relation("parking_registration_submitted_by_account_idTouser_account")
   parking_session_parking_session_checked_in_by_account_idTouser_account          parking_session[]          @relation("parking_session_checked_in_by_account_idTouser_account")
   parking_session_parking_session_checked_out_by_account_idTouser_account         parking_session[]          @relation("parking_session_checked_out_by_account_idTouser_account")
-  payment                                                                         payment[]
+  payment                                                                         payment[]                  @relation("payment_initiated_by")
+  payment_resolved                                                                payment[]                  @relation("payment_resolved_by")
   request_history                                                                 request_history[]
   service_request                                                                 service_request[]
   shift_assignment                                                                shift_assignment[]

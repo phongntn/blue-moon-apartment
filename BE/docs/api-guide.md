@@ -22,6 +22,40 @@ Các path trong bảng tính từ `/api/v1`.
 | `POST /apartments/{apartmentId}/residencies` | `ADMIN` | `201`, ghi nhận vào ở cho cư dân mới hoặc đã có hồ sơ. |
 | `PATCH /apartments/{apartmentId}/residents/{residentId}` | `ADMIN`, `HOMEOWNER` có quyền hiện tại với căn | `200`, sửa tên hoặc số điện thoại của người đang cư trú tại căn. |
 | `PATCH /apartments/{apartmentId}/residencies/{residencyId}/move-out` | `ADMIN` | `200`, ghi ngày ra ở của lần cư trú đang mở. |
+| `GET /fee-types` | `ADMIN`, `HOMEOWNER` | `200`, trả các loại phí, đơn giá đang áp và lịch sử đơn giá. |
+| `POST /fee-types/{feeTypeId}/rates` | `ADMIN` | `201`, đóng đơn giá đang mở và mở đơn giá mới từ ngày 1 của một tháng. Gửi lại cùng thay đổi trả `200`. |
+| `GET /apartments/{apartmentId}/utility-readings` | `ADMIN`, `HOMEOWNER` có quyền hiện tại với căn | `200`, trả chỉ số điện nước kèm tiền tạm tính, lọc theo `utilityType`, `from`, `to`. |
+| `POST /apartments/{apartmentId}/utility-readings` | `ADMIN` | `201`, ghi chỉ số một kỳ. Gửi lại đúng chỉ số đã lưu trả `200` và không tạo bản ghi mới. |
+| `PATCH /apartments/{apartmentId}/utility-readings/{readingId}` | `ADMIN` | `200`, sửa chỉ số khi chưa nằm trong hóa đơn đã phát hành. |
+| `GET /apartments/{apartmentId}/invoice-preview?period=` | `ADMIN` | `200`, tính trước từng dòng phí và tổng tiền, không ghi dữ liệu. |
+| `POST /apartments/{apartmentId}/invoices` | `ADMIN` | `201`, phát hành hóa đơn của kỳ. Phát hành lại cùng kỳ trả `200` với hóa đơn đã có. |
+| `GET /invoices` | `ADMIN`, `HOMEOWNER` | `200`, danh sách hóa đơn theo quyền, lọc theo `apartmentId`, `period`, `status`. |
+| `GET /invoices/{invoiceId}` | `ADMIN`, `HOMEOWNER` có quyền hiện tại với căn | `200`, chi tiết hóa đơn kèm các dòng phí. |
+| `POST /payments` | `ADMIN`, `HOMEOWNER` với hóa đơn của căn đang sở hữu | `201`, tạo giao dịch chờ xác nhận và giữ các khoản. Gửi lại cùng `reference` trả `200`. |
+| `GET /payments`, `GET /payments/{paymentId}` | `ADMIN`, `HOMEOWNER` | `200`, giao dịch theo quyền. Chủ nhà chỉ thấy khoản thuộc căn đang sở hữu. |
+| `POST /payments/{paymentId}/confirm` | `ADMIN` | `200`, xác nhận đã nhận tiền với mã giao dịch hoặc số phiếu thu. Gửi lại cùng mã không đổi kết quả. |
+| `POST /payments/{paymentId}/reject` | `ADMIN` | `200`, từ chối và giải phóng khoản giữ. |
+| `POST /payments/{paymentId}/cancel` | Người tạo giao dịch, `ADMIN` | `200`, hủy giao dịch đang chờ. |
+| `GET /request-categories` | `ADMIN`, `HOMEOWNER` | `200`, danh mục phản ánh đang dùng. |
+| `POST /service-requests` | `HOMEOWNER` với căn đang sở hữu | `201`, phản ánh mới `NEW` kèm mã `PA-...`. |
+| `GET /service-requests`, `GET /service-requests/{requestId}` | `ADMIN` xem tất cả; `HOMEOWNER` chỉ phản ánh mình gửi | `200`, danh sách hoặc chi tiết kèm dòng thời gian. |
+| `POST /service-requests/{requestId}/status` | `ADMIN`; `HOMEOWNER` chỉ để hủy phản ánh `NEW` của mình | `200`, trạng thái mới và dòng lịch sử mới. |
+| `POST /service-requests/{requestId}/replies` | `ADMIN` | `201`, thêm câu trả lời khi phản ánh chưa đóng. |
+| `GET /announcements`, `GET /announcements/{announcementId}` | `ADMIN`, `HOMEOWNER` | `200`, thông báo theo phạm vi nhận. |
+| `POST /announcements`, `PUT /announcements/{announcementId}` | `ADMIN` | Tạo (`201`) hoặc sửa nháp (`200`). |
+| `POST /announcements/{announcementId}/publish`, `/archive` | `ADMIN` | `200`, đăng hoặc lưu trữ. Gửi lại không đổi kết quả. |
+| `POST /announcements/{announcementId}/read` | `HOMEOWNER` | `200`, đánh dấu đã đọc. |
+| `GET /facilities`, `GET /facilities/{facilityId}` | `ADMIN`, `TECHNICIAN`; `HOMEOWNER` chỉ xem trạng thái | `200`, thiết bị, lần đổi gần nhất và lịch sử. |
+| `POST /facilities` | `ADMIN` | `201`, thêm thiết bị. |
+| `POST /facilities/{facilityId}/status` | `ADMIN`, `TECHNICIAN` | `200`, trạng thái mới kèm dòng lịch sử. |
+| `POST /parking-registrations` | `HOMEOWNER` với căn đang sở hữu | `201`, đăng ký gửi xe tháng `PENDING`. |
+| `GET /parking-registrations` | `ADMIN` xem tất cả; `HOMEOWNER` xem đăng ký của mình | `200`, kèm các vé tháng đã cấp. |
+| `POST /parking-registrations/{registrationId}/review` | `ADMIN` | `200`, duyệt hoặc từ chối. |
+| `POST /parking-registrations/{registrationId}/monthly-passes` | `ADMIN` | `201` cấp vé tháng; cấp lại cùng tháng trả `200`. |
+| `GET /parking-areas` | `ADMIN`, `GUARD`, `HOMEOWNER` | `200`, sức chứa, số xe đang gửi, số chỗ trống. |
+| `GET /parking-sessions` | `ADMIN`, `GUARD` | `200`, lượt gửi theo `open`, `areaId`, `licensePlate`. |
+| `POST /parking-sessions/check-in` | `ADMIN`, `GUARD` | `201`, lượt gửi mới. |
+| `POST /parking-sessions/{sessionId}/check-out` | `ADMIN`, `GUARD` | `200`, kết thúc lượt gửi và số tiền thu. |
 
 ## Đăng nhập và đọc dữ liệu
 
@@ -102,6 +136,97 @@ Gửi `{"status":"LOCKED"}` đến `PATCH /accounts/{id}/status` với ID tài k
 
 Trong dữ liệu cư trú, `id` là ID lần cư trú, còn `resident.id` là ID hồ sơ người khi có hồ sơ trong response. Với các dòng cư trú hiện tại, cả hai vai trò đều nhận `resident` gồm `id`, `fullName` và `phoneNumber`.
 
+## Nhập chỉ số điện nước và biểu phí
+
+- Mỗi lần ghi gửi `utilityType` (`ELECTRICITY` hoặc `WATER`), `period` dạng `YYYY-MM`, `currentReading` và `note` nếu có. Đơn vị theo loại dịch vụ: điện `kWh`, nước `m3`. Người ghi là tài khoản đang đăng nhập, client không gửi trường này.
+- Bỏ `previousReading` để backend lấy chỉ số mới của kỳ gần nhất trước đó. Lần ghi đầu tiên của căn và loại dịch vụ phải gửi `previousReading`. Khi thay đồng hồ, gửi `previousReading` mới kèm `note`.
+- Kỳ không được sau kỳ hiện tại theo `Asia/Ho_Chi_Minh`. Không ghi được kỳ cũ hơn kỳ đã có chỉ số, vì chỉ số cũ của các kỳ sau đã nối theo.
+- Chỉ số gửi dạng chuỗi như `"1610.5"` hoặc số, tối đa 3 chữ số thập phân. Response trả chỉ số và lượng tiêu thụ dạng chuỗi 3 chữ số thập phân. Gửi chuỗi để tránh sai số của số thực.
+- Gửi lại đúng chỉ số của một kỳ đã lưu trả `200` với bản ghi hiện có. Gửi số khác trả `409 READING_ALREADY_EXISTS`; dùng `PATCH` để sửa.
+- Sửa được khi chỉ số chưa nằm trong hóa đơn `ISSUED`. Response có `locked: true` khi không sửa được nữa. Khi đổi `currentReading`, chỉ số cũ của kỳ kế tiếp tự đổi theo.
+- `charge` là tiền tạm tính để đối chiếu: `amount` là số đồng, bằng lượng tiêu thụ nhân đơn giá của kỳ, làm tròn nửa lên. `charge` là `null` khi kỳ chưa có đơn giá. Xem [bộ dữ liệu tính tay](billing-dataset.md).
+- Đơn giá mới bắt đầu từ ngày 1 của tháng và áp cho kỳ đó trở đi. Không đổi giá cho kỳ đã có hóa đơn `ISSUED` dùng loại phí đó.
+
+## Lập và xem hóa đơn
+
+- Mỗi căn có một hóa đơn thường kỳ cho mỗi tháng, số hóa đơn là `HD-YYYYMM-<mã căn>`, ví dụ `HD-202607-A102`. Số này dùng để nhận diện hóa đơn trùng.
+- Hóa đơn gồm phí quản lý (diện tích × đơn giá m2), tiền điện và tiền nước (lượng tiêu thụ × đơn giá). Đơn giá là đơn giá có hiệu lực vào ngày 1 của kỳ. Mỗi dòng làm tròn đến đồng; tổng là tổng các dòng.
+- Desktop gọi `GET .../invoice-preview?period=` để hiển thị từng dòng, số lượng, đơn giá và tổng. Nếu `missing` có phần tử thì thiếu chỉ số hoặc đơn giá, hãy nhập trước khi phát hành. Nếu `issuedInvoiceId` có giá trị thì kỳ đã phát hành.
+- `POST .../invoices` tính lại ngay lúc phát hành rồi lưu số lượng, đơn vị, đơn giá và thành tiền của từng dòng. Đổi biểu phí về sau không làm đổi hóa đơn này. Chỉ số điện nước đã vào hóa đơn bị khóa sửa.
+- Nhấn phát hành hai lần, hoặc hai Admin phát hành cùng lúc, đều chỉ tạo một hóa đơn; request sau nhận `200` với hóa đơn đã có. Gửi `dueDate` khác hóa đơn đã có trả `409 INVOICE_ALREADY_ISSUED`.
+- Chủ nhà thấy hóa đơn của các căn đang sở hữu, kể cả các kỳ trước khi nhận căn. Chủ cũ không còn xem được sau khi chuyển chủ. Hóa đơn ngoài quyền trả `404 INVOICE_NOT_FOUND`.
+- `paidAmount`, `outstandingAmount` và `paymentStatus` tính từ các khoản thanh toán thành công. Khi chưa có thanh toán, số còn nợ bằng tổng tiền.
+
+## Thanh toán và công nợ
+
+- Không dùng cổng thanh toán. Chủ nhà chuyển khoản hoặc nộp tiền mặt, rồi Admin xác nhận thủ công trên desktop. Chỉ `ADMIN` được xác nhận hoặc từ chối.
+- Bằng chứng là `providerReference`: mã giao dịch ngân hàng với `BANK_TRANSFER`, số phiếu thu với `CASH`. Mỗi mã chỉ xác nhận được một giao dịch. Backend lưu người xác nhận và thời điểm.
+- Trạng thái: `PENDING` → `SUCCEEDED` khi Admin xác nhận; → `FAILED` khi Admin từ chối; → `CANCELLED` khi người tạo hủy; → `EXPIRED` sau 24 giờ chưa xác nhận. Chỉ `PENDING` mới chuyển được.
+- Khi tạo giao dịch, gửi `reference` là mã client tự sinh (ví dụ UUID) cho mỗi lần bấm trả, và `allocations` gồm từng hóa đơn với số tiền trả. Số tiền là đồng nguyên dương và không vượt `payableAmount` của hóa đơn.
+- Gửi lại sau timeout với cùng `reference` và nội dung trả `200` với giao dịch đã tạo, không tạo thêm.
+- Trên hóa đơn, `outstandingAmount` là công nợ và chỉ giảm khi giao dịch `SUCCEEDED`. `pendingAmount` là phần đang được giữ bởi giao dịch chờ. `payableAmount = outstandingAmount − pendingAmount` là số còn đưa được vào giao dịch mới. Khi giao dịch thất bại, bị hủy hoặc hết hạn, khoản giữ được giải phóng.
+- Hai giao dịch đồng thời trên cùng hóa đơn được xử lý lần lượt, nên tổng giữ không vượt số còn nợ. Giao dịch có thể trả nhiều hóa đơn của nhiều căn; chủ nhà chỉ thấy các khoản thuộc căn đang sở hữu và không thấy người tạo.
+
+## Phản ánh và thông báo
+
+- Chủ nhà gửi phản ánh cho căn đang sở hữu, chọn danh mục từ `GET /request-categories`. Chưa hỗ trợ đính kèm ảnh.
+- Chỉ người gửi và Admin xem được phản ánh. Chủ nhà khác, kể cả chủ mới của căn, nhận `404`.
+- Đường đi trạng thái:
+
+  | Từ | Sang | Ai |
+  | --- | --- | --- |
+  | `NEW` | `IN_PROGRESS`, `REJECTED` | Admin |
+  | `IN_PROGRESS` | `RESOLVED`, `REJECTED` | Admin |
+  | `NEW` | `CANCELLED` | Chủ nhà đã gửi |
+
+  `RESOLVED`, `REJECTED`, `CANCELLED` là kết thúc. Chuyển sang `RESOLVED` hoặc `REJECTED` phải có `note` để chủ nhà biết kết quả.
+- Mỗi lần đổi trạng thái gửi `expectedStatus` là trạng thái đang hiển thị. Nếu người khác đã đổi trước, API trả `409 STATUS_CHANGED`; tải lại phản ánh rồi quyết định tiếp. Gửi lại đúng thay đổi vừa làm sau timeout trả `200` và không ghi thêm lịch sử.
+- Admin trả lời mà không đổi trạng thái bằng `POST .../replies`. Mọi thao tác nằm trong `history` với người làm, thời điểm, nội dung và trạng thái trước, sau. Mobile hiển thị tiến độ từ `history` và dùng `lastUpdatedAt` để biết có cập nhật mới. Backend chưa gửi push notification.
+- Thông báo có `audience`: `ALL` cho cả tòa, `APARTMENTS` cho các căn trong `apartmentIds`. Chủ nhà chỉ thấy thông báo `PUBLISHED`, chưa quá `expiresAt` và gửi cả tòa hoặc gửi căn đang sở hữu. Trả lời riêng cho từng căn đi qua phản ánh, không qua thông báo.
+- Thông báo tạo ở dạng nháp, trừ khi gửi `publish: true`. Chỉ nháp mới sửa được; sửa thì gửi lại toàn bộ nội dung. `readAt` là lần đầu chủ nhà mở, để mobile hiện chưa đọc.
+
+## Tình trạng thiết bị
+
+- Vai trò mới `TECHNICIAN` (kỹ thuật viên), tài khoản mẫu `kythuat`. Kỹ thuật viên chỉ dùng được API thiết bị; các API khác trả `403`.
+- Trạng thái: `OPERATIONAL` (hoạt động), `MAINTENANCE` (đang bảo trì), `BROKEN` (hỏng), `OUT_OF_SERVICE` (ngừng sử dụng). Chuyển giữa các trạng thái nào cũng được, nhưng sang `BROKEN` hoặc `OUT_OF_SERVICE` phải có `note`.
+- Admin và kỹ thuật viên thấy ai đổi, lúc nào, ghi chú gì (`lastChange`, `history`). Chủ nhà chỉ thấy thiết bị có đang hoạt động không.
+- Mỗi lần cập nhật gửi `expectedStatus` là trạng thái đang hiển thị. Hai người cùng cập nhật từ một trạng thái cũ thì người sau nhận `409 STATUS_CHANGED` và phải tải lại. Gửi lại đúng thay đổi vừa làm trả `200`.
+- Trạng thái hiện tại chỉ đổi qua một dòng lịch sử; database từ chối dòng lịch sử không bắt đầu từ trạng thái hiện tại.
+
+## Gửi xe
+
+- Vai trò mới `GUARD` (bảo vệ), tài khoản mẫu `baove`. Bảo vệ chỉ dùng API xe vào, xe ra, lượt gửi và khu đỗ.
+- Biển số được chuẩn hóa: viết hoa, bỏ khoảng trắng, dấu chấm, dấu gạch. `30a-123.45` và `30A12345` là cùng một xe.
+- Vé tháng: chủ nhà đăng ký xe cho căn đang sở hữu → Admin duyệt (từ chối phải có lý do) → Admin cấp vé theo tháng (`period: "YYYY-MM"`). Vé có hiệu lực trọn tháng theo giờ Việt Nam. Chưa nối vé tháng vào hóa đơn.
+- Xe vào: bảo vệ chọn khu (`areaId`), nhập biển số, ô đỗ nếu biết. Backend tự chọn vé: còn vé tháng hợp lệ thì `MONTHLY`, không thì vé lượt theo loại xe. Xe lần đầu vào phải gửi `vehicleType`. Khu chỉ nhận đúng loại xe. Xe chưa ra thì không vào lại được (`VEHICLE_ALREADY_INSIDE`). Khu đầy trả `AREA_FULL`; số xe trong khu tính cả xe không ghi ô đỗ.
+- Xe ra: gọi theo `sessionId` (tìm bằng `GET /parking-sessions?open=true&licensePlate=...`). Vé tháng còn hiệu lực lúc ra thì miễn phí. Vé lượt, hoặc vé tháng hết hạn trong lúc gửi, thu một lượt: ô tô 30.000, xe máy 5.000, tiền mặt, có số phiếu `PX-...`. Gọi lại xe ra cho lượt đã ra trả cùng kết quả, không thu lần hai.
+- Hai xe tranh chỗ cuối cùng được xử lý lần lượt: một xe vào, xe kia nhận `AREA_FULL`.
+
+### Đánh dấu trường lỗi
+
+Khi lỗi gắn với dữ liệu nhập, `error.fields` liệt kê từng trường và lý do. Với lỗi `400`, backend trả mọi trường sai của cùng một lần gửi.
+
+```json
+{
+  "error": {
+    "code": "INVALID_INPUT",
+    "message": "Utility reading details are invalid.",
+    "fields": [{ "field": "currentReading", "reason": "BELOW_PREVIOUS_READING" }]
+  }
+}
+```
+
+| `reason` | Ý nghĩa |
+| --- | --- |
+| `REQUIRED`, `INVALID_FORMAT`, `INVALID_VALUE`, `UNKNOWN_FIELD` | Thiếu trường, sai định dạng, giá trị không thuộc danh sách hoặc trường không được hỗ trợ. |
+| `FUTURE_PERIOD` | Kỳ sau kỳ hiện tại. |
+| `REQUIRED_FOR_FIRST_READING` | Lần ghi đầu cần `previousReading`. |
+| `REQUIRED_WHEN_PREVIOUS_DIFFERS` | `previousReading` khác chỉ số mới của kỳ trước nên cần `note`. |
+| `BELOW_PREVIOUS_READING` | Chỉ số mới thấp hơn chỉ số cũ. |
+| `ALREADY_RECORDED`, `LATER_PERIOD_RECORDED` | Kỳ đã có chỉ số khác, hoặc đã có chỉ số của kỳ sau. |
+| `NEXT_PERIOD_LOCKED`, `ABOVE_NEXT_READING` | Đổi chỉ số mới sẽ làm sai kỳ kế tiếp đã phát hành hoặc vượt chỉ số kỳ kế tiếp. |
+| `NOT_FIRST_DAY_OF_MONTH`, `NOT_AFTER_CURRENT_RATE`, `PERIOD_ALREADY_INVOICED` | Ngày bắt đầu đơn giá không phải ngày 1, không sau đơn giá đang mở, hoặc kỳ đã có hóa đơn phát hành. |
+
 ## Xử lý lỗi ở frontend
 
 Đọc `error.code` để chọn cách xử lý. `error.message` là thông báo đi kèm.
@@ -113,6 +238,9 @@ Trong dữ liệu cư trú, `id` là ID lần cư trú, còn `resident.id` là I
 | `401 UNAUTHORIZED` ở API được bảo vệ | Gia hạn phiên theo [quy trình khi API trả 401](#khi-api-trả-401). |
 | `401 INVALID_REFRESH_TOKEN` | Xóa token đã lưu và đưa về màn đăng nhập. |
 | Không có response hoặc `5xx` | Giữ phiên, báo lỗi kết nối và cho thử lại. Không đưa về màn đăng nhập. |
+| `400 INVALID_INPUT` có `fields` | Đánh dấu các ô theo `fields[].field` và hiển thị lý do theo `fields[].reason`. |
+| `409 READING_ALREADY_EXISTS` | Tải lại chỉ số của kỳ và mở màn sửa. |
+| `409 READING_LOCKED` | Chỉ số đã vào hóa đơn phát hành, chỉ cho xem. |
 | `403 FORBIDDEN` | Báo tài khoản thiếu quyền thực hiện thao tác. |
 | `404 APARTMENT_NOT_FOUND` | Kiểm tra lại danh sách căn. Với chủ nhà, một căn ngoài phạm vi quyền cũng trả `404`. |
 | `409 APARTMENT_ALREADY_ASSIGNED` | Cập nhật chi tiết căn. Căn đã có lịch sử gán chủ; luồng chuyển chủ cần một lần gán đang hiệu lực. |

@@ -770,6 +770,1478 @@ paths:
                 "413": { $ref: "#/components/responses/PayloadTooLarge" }
                 "500": { $ref: "#/components/responses/InternalError" }
 
+    /fee-types:
+        get:
+            operationId: listFeeTypes
+            tags: [Fees]
+            summary: Xem biểu phí
+            description: >-
+                Trả các loại phí kèm toàn bộ lịch sử đơn giá. `currentRate` là đơn giá áp cho kỳ hiện tại
+                theo giờ Asia/Ho_Chi_Minh, `null` nếu chưa có.
+            responses:
+                "200":
+                    description: Danh sách loại phí
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/FeeType" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /fee-types/{feeTypeId}/rates:
+        post:
+            operationId: createFeeRate
+            tags: [Fees]
+            summary: Thêm đơn giá mới cho một loại phí
+            description: >-
+                Chỉ ADMIN. Đóng đơn giá đang mở tại `effectiveFrom` và mở đơn giá mới từ ngày đó.
+                `effectiveFrom` phải là ngày 1 của tháng và sau ngày bắt đầu của đơn giá đang mở.
+                Gửi lại đúng thay đổi đã lưu trả `200` với đơn giá hiện có.
+            parameters:
+                - name: feeTypeId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [unitPrice, effectiveFrom]
+                            properties:
+                                unitPrice:
+                                    description: Số không âm, tối đa 4 chữ số thập phân. Gửi dạng chuỗi hoặc số.
+                                    oneOf: [{ type: string }, { type: number }]
+                                    example: "3800"
+                                effectiveFrom: { type: string, format: date, example: "2027-01-01" }
+                                unit:
+                                    type: string
+                                    description: Chỉ bắt buộc với đơn giá đầu tiên. Đơn giá sau dùng lại đơn vị đang có.
+            responses:
+                "200":
+                    description: Đơn giá này đã được lưu trước đó
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/FeeRateResponse" }
+                "201":
+                    description: Đã thêm đơn giá
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/FeeRateResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: FEE_TYPE_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "409":
+                    description: >-
+                        RATE_PERIOD_CONFLICT khi ngày bắt đầu không sau đơn giá đang mở;
+                        RATE_PERIOD_INVOICED khi đã có hóa đơn ISSUED dùng loại phí này từ kỳ đó.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "413": { $ref: "#/components/responses/PayloadTooLarge" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /apartments/{apartmentId}/utility-readings:
+        parameters:
+            - $ref: "#/components/parameters/ResidencyApartmentId"
+        get:
+            operationId: listUtilityReadings
+            tags: [Utility readings]
+            summary: Tra cứu chỉ số điện nước của căn
+            description: ADMIN xem mọi căn. HOMEOWNER chỉ xem căn đang được gán cho mình. Mới nhất trước.
+            parameters:
+                - name: utilityType
+                  in: query
+                  schema: { $ref: "#/components/schemas/UtilityType" }
+                - name: from
+                  in: query
+                  description: Kỳ đầu, dạng YYYY-MM
+                  schema: { type: string, example: "2026-01" }
+                - name: to
+                  in: query
+                  description: Kỳ cuối, dạng YYYY-MM
+                  schema: { type: string, example: "2026-12" }
+            responses:
+                "200":
+                    description: Danh sách chỉ số
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/UtilityReading" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404": { $ref: "#/components/responses/ResidencyApartmentNotFound" }
+                "500": { $ref: "#/components/responses/InternalError" }
+        post:
+            operationId: recordUtilityReading
+            tags: [Utility readings]
+            summary: Nhập chỉ số điện hoặc nước cho một kỳ
+            description: >-
+                Chỉ ADMIN. Người ghi là tài khoản đang đăng nhập. Bỏ `previousReading` để dùng chỉ số mới của kỳ
+                gần nhất trước đó. Lần ghi đầu tiên của căn và loại dịch vụ phải gửi `previousReading`.
+                Gửi `previousReading` khác kỳ trước (ví dụ thay đồng hồ) thì phải có `note`.
+                Gửi lại đúng chỉ số đã lưu trả `200` và không tạo bản ghi mới.
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [utilityType, period, currentReading]
+                            properties:
+                                utilityType: { $ref: "#/components/schemas/UtilityType" }
+                                period:
+                                    type: string
+                                    description: Kỳ dạng YYYY-MM, không sau kỳ hiện tại
+                                    example: "2026-12"
+                                currentReading: { $ref: "#/components/schemas/ReadingValue" }
+                                previousReading: { $ref: "#/components/schemas/ReadingValue" }
+                                note: { type: [string, "null"], maxLength: 500 }
+            responses:
+                "200":
+                    description: Chỉ số này đã được lưu trước đó
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/UtilityReadingResponse" }
+                "201":
+                    description: Đã ghi chỉ số
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/UtilityReadingResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404": { $ref: "#/components/responses/ResidencyApartmentNotFound" }
+                "409":
+                    description: >-
+                        READING_ALREADY_EXISTS khi kỳ đã có chỉ số khác (dùng PATCH để sửa);
+                        LATER_READING_EXISTS khi đã có chỉ số của kỳ sau. Cả hai trả `fields` trỏ vào `period`.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "413": { $ref: "#/components/responses/PayloadTooLarge" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /apartments/{apartmentId}/utility-readings/{readingId}:
+        patch:
+            operationId: updateUtilityReading
+            tags: [Utility readings]
+            summary: Sửa chỉ số khi chưa phát hành hóa đơn
+            description: >-
+                Chỉ ADMIN. Gửi một hoặc nhiều trường. Người ghi đổi thành tài khoản đang sửa.
+                Khi đổi `currentReading`, chỉ số cũ của kỳ kế tiếp được cập nhật theo nếu kỳ đó đang nối tiếp kỳ này.
+            parameters:
+                - $ref: "#/components/parameters/ResidencyApartmentId"
+                - name: readingId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            minProperties: 1
+                            properties:
+                                currentReading: { $ref: "#/components/schemas/ReadingValue" }
+                                previousReading: { $ref: "#/components/schemas/ReadingValue" }
+                                note: { type: [string, "null"], maxLength: 500 }
+            responses:
+                "200":
+                    description: Đã sửa
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/UtilityReadingResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: APARTMENT_NOT_FOUND hoặc READING_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "409":
+                    description: >-
+                        READING_LOCKED khi chỉ số đã nằm trong hóa đơn ISSUED; NEXT_READING_LOCKED khi kỳ kế tiếp đã
+                        phát hành; ABOVE_NEXT_READING khi chỉ số mới vượt chỉ số của kỳ kế tiếp.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "413": { $ref: "#/components/responses/PayloadTooLarge" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /apartments/{apartmentId}/invoice-preview:
+        get:
+            operationId: previewInvoice
+            tags: [Invoices]
+            summary: Xem trước hóa đơn của căn cho một kỳ
+            description: >-
+                Chỉ ADMIN. Tính từng dòng phí từ diện tích, chỉ số và đơn giá có hiệu lực ngày 1 của kỳ, không ghi dữ liệu.
+                `issuable` là false khi thiếu chỉ số hoặc đơn giá (`missing`) hoặc kỳ đã có hóa đơn (`issuedInvoiceId`).
+            parameters:
+                - $ref: "#/components/parameters/ResidencyApartmentId"
+                - name: period
+                  in: query
+                  required: true
+                  schema: { type: string, example: "2026-07" }
+            responses:
+                "200":
+                    description: Bản xem trước
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data: { $ref: "#/components/schemas/InvoicePreview" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404": { $ref: "#/components/responses/ResidencyApartmentNotFound" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /apartments/{apartmentId}/invoices:
+        post:
+            operationId: issueInvoice
+            tags: [Invoices]
+            summary: Phát hành hóa đơn của căn cho một kỳ
+            description: >-
+                Chỉ ADMIN. Tính lại các dòng như bản xem trước và lưu hóa đơn ISSUED cùng số lượng, đơn vị, đơn giá đã dùng.
+                Mỗi căn và kỳ có một hóa đơn với số `HD-YYYYMM-<mã căn>`. Phát hành lại cùng kỳ trả `200` với hóa đơn đã có.
+                `dueDate` mặc định là ngày 15 tháng sau kỳ, hoặc 15 ngày sau hôm nay nếu mốc đó đã qua.
+            parameters:
+                - $ref: "#/components/parameters/ResidencyApartmentId"
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [period]
+                            properties:
+                                period: { type: string, example: "2026-07" }
+                                dueDate: { type: string, format: date, example: "2026-08-15" }
+            responses:
+                "200":
+                    description: Kỳ này đã được phát hành, trả hóa đơn hiện có
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/InvoiceResponse" }
+                "201":
+                    description: Đã phát hành
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/InvoiceResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404": { $ref: "#/components/responses/ResidencyApartmentNotFound" }
+                "409":
+                    description: >-
+                        INVOICE_ALREADY_ISSUED khi kỳ đã có hóa đơn với hạn thanh toán khác;
+                        INVOICE_INPUT_MISSING khi thiếu chỉ số hoặc đơn giá, `fields[].field` là mã phí;
+                        NOTHING_TO_BILL khi không có loại phí nào áp dụng.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "413": { $ref: "#/components/responses/PayloadTooLarge" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /invoices:
+        get:
+            operationId: listInvoices
+            tags: [Invoices]
+            summary: Danh sách hóa đơn
+            description: >-
+                ADMIN xem mọi căn. HOMEOWNER xem hóa đơn của các căn đang được gán cho mình, gồm cả các kỳ trước khi nhận căn.
+            parameters:
+                - name: apartmentId
+                  in: query
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+                - name: period
+                  in: query
+                  schema: { type: string, example: "2026-07" }
+                - name: status
+                  in: query
+                  schema: { type: string, enum: [ISSUED, CANCELLED, DRAFT] }
+            responses:
+                "200":
+                    description: Hóa đơn, kỳ mới nhất trước
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/InvoiceSummary" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /invoices/{invoiceId}:
+        get:
+            operationId: getInvoice
+            tags: [Invoices]
+            summary: Chi tiết hóa đơn
+            parameters:
+                - name: invoiceId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            responses:
+                "200":
+                    description: Hóa đơn kèm các dòng phí
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/InvoiceResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: INVOICE_NOT_FOUND. Hóa đơn không tồn tại hoặc thuộc căn ngoài quyền xem.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /payments:
+        post:
+            operationId: createPayment
+            tags: [Payments]
+            summary: Tạo giao dịch thanh toán chờ xác nhận
+            description: >-
+                ADMIN hoặc HOMEOWNER với hóa đơn ISSUED của căn đang sở hữu. Giao dịch ở trạng thái PENDING và giữ các khoản
+                trong 24 giờ: khoản giữ không làm giảm công nợ nhưng giảm số còn có thể thanh toán (`payableAmount`).
+                `reference` do client sinh một lần cho mỗi lần bấm trả; gửi lại cùng `reference` và cùng nội dung trả `200`
+                với giao dịch đã tạo.
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [reference, method, allocations]
+                            properties:
+                                reference:
+                                    type: string
+                                    pattern: "^[A-Za-z0-9_-]{8,100}$"
+                                    description: Mã client sinh để chống tạo trùng, ví dụ UUID
+                                method: { type: string, enum: [BANK_TRANSFER, CASH] }
+                                allocations:
+                                    type: array
+                                    minItems: 1
+                                    maxItems: 50
+                                    items:
+                                        type: object
+                                        required: [invoiceId, amount]
+                                        properties:
+                                            invoiceId: { $ref: "#/components/schemas/BlueMoonId" }
+                                            amount:
+                                                description: Số đồng nguyên dương
+                                                oneOf: [{ type: string }, { type: integer }]
+                                                example: "1000000"
+            responses:
+                "200":
+                    description: Giao dịch với `reference` này đã được tạo trước đó
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/PaymentResponse" }
+                "201":
+                    description: Đã tạo giao dịch PENDING
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/PaymentResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "409":
+                    description: >-
+                        ALLOCATION_REJECTED với `fields` như `allocations[1].amount` và lý do INVOICE_NOT_FOUND,
+                        INVOICE_NOT_PAYABLE hoặc EXCEEDS_PAYABLE; PAYMENT_REFERENCE_USED khi `reference` thuộc giao dịch khác.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "413": { $ref: "#/components/responses/PayloadTooLarge" }
+                "500": { $ref: "#/components/responses/InternalError" }
+        get:
+            operationId: listPayments
+            tags: [Payments]
+            summary: Danh sách giao dịch
+            description: >-
+                ADMIN xem mọi giao dịch. HOMEOWNER xem giao dịch có khoản phân bổ vào căn đang sở hữu, và chỉ thấy các khoản đó.
+            parameters:
+                - name: status
+                  in: query
+                  schema: { type: string, enum: [PENDING, SUCCEEDED, FAILED, CANCELLED, EXPIRED] }
+            responses:
+                "200":
+                    description: Giao dịch mới nhất trước
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/Payment" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /payments/{paymentId}:
+        get:
+            operationId: getPayment
+            tags: [Payments]
+            summary: Chi tiết giao dịch
+            parameters:
+                - name: paymentId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            responses:
+                "200":
+                    description: Giao dịch
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/PaymentResponse" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: PAYMENT_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /payments/{paymentId}/confirm:
+        post:
+            operationId: confirmPayment
+            tags: [Payments]
+            summary: Admin xác nhận đã nhận tiền
+            description: >-
+                Chỉ ADMIN. `providerReference` là mã giao dịch ngân hàng hoặc số phiếu thu tiền mặt, mỗi mã chỉ xác nhận được một giao dịch. Chuyển PENDING sang SUCCEEDED, lưu người xác nhận và thời điểm. Gửi lại cùng mã trả `200` và không đổi kết quả.
+            parameters:
+                - name: paymentId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [providerReference]
+                            properties:
+                                providerReference: { type: string, description: Mã giao dịch ngân hàng hoặc số phiếu thu }
+            responses:
+                "200":
+                    description: Trạng thái mới của giao dịch
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/PaymentResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: PAYMENT_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "409":
+                    description: >-
+                        PAYMENT_ALREADY_CONFIRMED khi đã xác nhận bằng mã khác; PROVIDER_REFERENCE_USED; PAYMENT_NOT_PENDING; PAYMENT_EXPIRED; EXCEEDS_OUTSTANDING.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /payments/{paymentId}/reject:
+        post:
+            operationId: rejectPayment
+            tags: [Payments]
+            summary: Admin từ chối giao dịch
+            description: >-
+                Chỉ ADMIN. Chuyển PENDING sang FAILED và giải phóng khoản giữ. Gửi lại trả `200`.
+            parameters:
+                - name: paymentId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [reason]
+                            properties:
+                                reason: { type: string, description: Lý do từ chối, tối đa 500 ký tự }
+            responses:
+                "200":
+                    description: Trạng thái mới của giao dịch
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/PaymentResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: PAYMENT_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "409":
+                    description: >-
+                        PAYMENT_NOT_PENDING hoặc PAYMENT_EXPIRED.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /payments/{paymentId}/cancel:
+        post:
+            operationId: cancelPayment
+            tags: [Payments]
+            summary: Hủy giao dịch đang chờ
+            description: >-
+                Người tạo giao dịch hoặc ADMIN. Chuyển PENDING sang CANCELLED và giải phóng khoản giữ. Gửi lại trả `200`.
+            parameters:
+                - name: paymentId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            responses:
+                "200":
+                    description: Trạng thái mới của giao dịch
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/PaymentResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: PAYMENT_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "409":
+                    description: >-
+                        PAYMENT_NOT_PENDING hoặc PAYMENT_EXPIRED.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /request-categories:
+        get:
+            operationId: listRequestCategories
+            tags: [Feedback]
+            summary: Danh mục phản ánh đang dùng
+            responses:
+                "200":
+                    description: Danh sách
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/RequestCategory" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /service-requests:
+        post:
+            operationId: submitServiceRequest
+            tags: [Feedback]
+            summary: Chủ nhà gửi phản ánh
+            description: >-
+                Chỉ HOMEOWNER, cho căn đang sở hữu; căn khác trả `403 APARTMENT_NOT_OWNED`. Chưa hỗ trợ đính kèm ảnh.
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [apartmentId, categoryId, title, description]
+                            properties:
+                                apartmentId: { $ref: "#/components/schemas/BlueMoonId" }
+                                categoryId: { $ref: "#/components/schemas/BlueMoonId" }
+                                title: { type: string, maxLength: 250 }
+                                description: { type: string, maxLength: 4000 }
+            responses:
+                "201":
+                    description: Phản ánh mới ở trạng thái NEW
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/ServiceRequestResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+                "409":
+                    description: >-
+                        CATEGORY_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+        get:
+            operationId: listServiceRequests
+            tags: [Feedback]
+            summary: Danh sách phản ánh
+            description: >-
+                ADMIN xem tất cả (hộp thư). HOMEOWNER chỉ xem phản ánh mình đã gửi.
+            parameters:
+                - name: status
+                  in: query
+                  schema: { $ref: "#/components/schemas/RequestStatus" }
+                - name: categoryId
+                  in: query
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+                - name: apartmentId
+                  in: query
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            responses:
+                "200":
+                    description: Danh sách
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/ServiceRequestSummary" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /service-requests/{requestId}:
+        get:
+            operationId: getServiceRequest
+            tags: [Feedback]
+            summary: Chi tiết phản ánh kèm dòng thời gian
+            parameters:
+                - name: requestId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            responses:
+                "200":
+                    description: Phản ánh
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/ServiceRequestResponse" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: >-
+                        REQUEST_NOT_FOUND, kể cả khi phản ánh thuộc người khác
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /service-requests/{requestId}/status:
+        post:
+            operationId: changeServiceRequestStatus
+            tags: [Feedback]
+            summary: Đổi trạng thái phản ánh
+            description: >-
+                ADMIN: NEW → IN_PROGRESS hoặc REJECTED; IN_PROGRESS → RESOLVED hoặc REJECTED. HOMEOWNER: NEW → CANCELLED với phản ánh của mình. Gửi lại đúng thay đổi vừa làm trả `200` và không ghi thêm lịch sử.
+            parameters:
+                - name: requestId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [status, expectedStatus]
+                            properties:
+                                status: { $ref: "#/components/schemas/RequestStatus" }
+                                expectedStatus:
+                                    $ref: "#/components/schemas/RequestStatus"
+                                    description: Trạng thái người dùng đang thấy khi bấm nút
+                                note: { type: [string, "null"], maxLength: 2000, description: Bắt buộc khi chuyển sang RESOLVED hoặc REJECTED }
+            responses:
+                "200":
+                    description: Phản ánh sau khi đổi
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/ServiceRequestResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: >-
+                        REQUEST_NOT_FOUND, kể cả khi phản ánh thuộc người khác
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "409":
+                    description: >-
+                        STATUS_CHANGED khi trạng thái đã khác `expectedStatus`; TRANSITION_NOT_ALLOWED khi vai trò không được chuyển như vậy.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /service-requests/{requestId}/replies:
+        post:
+            operationId: replyServiceRequest
+            tags: [Feedback]
+            summary: Admin trả lời phản ánh
+            description: >-
+                Chỉ ADMIN, khi phản ánh chưa đóng. Không đổi trạng thái.
+            parameters:
+                - name: requestId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [content]
+                            properties:
+                                content: { type: string, maxLength: 2000 }
+            responses:
+                "201":
+                    description: Phản ánh kèm câu trả lời mới
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/ServiceRequestResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: >-
+                        REQUEST_NOT_FOUND, kể cả khi phản ánh thuộc người khác
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "409":
+                    description: >-
+                        REQUEST_CLOSED
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /announcements:
+        get:
+            operationId: listAnnouncements
+            tags: [Announcements]
+            summary: Danh sách thông báo
+            description: >-
+                ADMIN xem mọi thông báo, lọc được theo status. HOMEOWNER chỉ thấy thông báo PUBLISHED, chưa hết hạn, gửi cả tòa hoặc gửi căn đang sở hữu.
+            parameters:
+                - name: status
+                  in: query
+                  schema: { type: string, enum: [DRAFT, PUBLISHED, ARCHIVED] }
+            responses:
+                "200":
+                    description: Danh sách
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/Announcement" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+        post:
+            operationId: createAnnouncement
+            tags: [Announcements]
+            summary: Admin tạo thông báo
+            description: >-
+                `publish: true` đăng ngay; mặc định lưu nháp.
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [title, content, audience]
+                            properties:
+                                title: { type: string, maxLength: 250 }
+                                content: { type: string, maxLength: 10000 }
+                                audience: { type: string, enum: [ALL, APARTMENTS] }
+                                apartmentIds:
+                                    type: array
+                                    description: Bắt buộc khi audience là APARTMENTS, không gửi khi ALL
+                                    maxItems: 500
+                                    items: { $ref: "#/components/schemas/BlueMoonId" }
+                                expiresAt: { type: [string, "null"], format: date-time }
+                                publish: { type: boolean, default: false }
+            responses:
+                "201":
+                    description: Thông báo
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/AnnouncementResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /announcements/{announcementId}:
+        get:
+            operationId: getAnnouncement
+            tags: [Announcements]
+            summary: Chi tiết thông báo
+            parameters:
+                - name: announcementId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            responses:
+                "200":
+                    description: Thông báo
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/AnnouncementResponse" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: >-
+                        ANNOUNCEMENT_NOT_FOUND, kể cả khi chủ nhà không thuộc phạm vi nhận
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+        put:
+            operationId: editAnnouncementDraft
+            tags: [Announcements]
+            summary: Sửa nháp thông báo
+            description: >-
+                Chỉ ADMIN, chỉ khi DRAFT. Gửi lại toàn bộ nội dung.
+            parameters:
+                - name: announcementId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [title, content, audience]
+                            properties:
+                                title: { type: string, maxLength: 250 }
+                                content: { type: string, maxLength: 10000 }
+                                audience: { type: string, enum: [ALL, APARTMENTS] }
+                                apartmentIds:
+                                    type: array
+                                    description: Bắt buộc khi audience là APARTMENTS, không gửi khi ALL
+                                    maxItems: 500
+                                    items: { $ref: "#/components/schemas/BlueMoonId" }
+                                expiresAt: { type: [string, "null"], format: date-time }
+            responses:
+                "200":
+                    description: Thông báo
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/AnnouncementResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: >-
+                        ANNOUNCEMENT_NOT_FOUND, kể cả khi chủ nhà không thuộc phạm vi nhận
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "409":
+                    description: >-
+                        ANNOUNCEMENT_NOT_DRAFT
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /announcements/{announcementId}/publish:
+        post:
+            operationId: publishAnnouncement
+            tags: [Announcements]
+            summary: Đăng thông báo nháp
+            description: >-
+                Chỉ ADMIN. Đăng lại thông báo đã đăng trả `200`.
+            parameters:
+                - name: announcementId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            responses:
+                "200":
+                    description: Thông báo
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/AnnouncementResponse" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: >-
+                        ANNOUNCEMENT_NOT_FOUND, kể cả khi chủ nhà không thuộc phạm vi nhận
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "409":
+                    description: >-
+                        ANNOUNCEMENT_NOT_DRAFT khi đã lưu trữ; ANNOUNCEMENT_EXPIRED khi giờ hết hạn đã qua.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /announcements/{announcementId}/archive:
+        post:
+            operationId: archiveAnnouncement
+            tags: [Announcements]
+            summary: Lưu trữ thông báo
+            description: >-
+                Chỉ ADMIN. Chủ nhà không còn thấy thông báo. Gửi lại trả `200`.
+            parameters:
+                - name: announcementId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            responses:
+                "200":
+                    description: Thông báo
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/AnnouncementResponse" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: >-
+                        ANNOUNCEMENT_NOT_FOUND, kể cả khi chủ nhà không thuộc phạm vi nhận
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /announcements/{announcementId}/read:
+        post:
+            operationId: readAnnouncement
+            tags: [Announcements]
+            summary: Chủ nhà đánh dấu đã đọc
+            description: >-
+                Chỉ HOMEOWNER. Giữ thời điểm đọc lần đầu.
+            parameters:
+                - name: announcementId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            responses:
+                "200":
+                    description: Thông báo
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/AnnouncementResponse" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: >-
+                        ANNOUNCEMENT_NOT_FOUND, kể cả khi chủ nhà không thuộc phạm vi nhận
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /facilities:
+        get:
+            operationId: listFacilities
+            tags: [Facilities]
+            summary: Danh sách thiết bị và trạng thái hiện tại
+            description: >-
+                ADMIN, TECHNICIAN và HOMEOWNER. Chủ nhà chỉ thấy trạng thái, `lastChange` là null.
+            parameters:
+                - name: status
+                  in: query
+                  schema: { $ref: "#/components/schemas/FacilityStatus" }
+                - name: type
+                  in: query
+                  schema: { $ref: "#/components/schemas/FacilityType" }
+            responses:
+                "200":
+                    description: Theo mã thiết bị
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/Facility" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+        post:
+            operationId: createFacility
+            tags: [Facilities]
+            summary: Admin thêm thiết bị
+            description: >-
+                Ghi kèm dòng lịch sử đầu tiên với trạng thái ban đầu (mặc định OPERATIONAL).
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [code, name, type, location]
+                            properties:
+                                code: { type: string, pattern: "^[A-Z0-9][A-Z0-9_-]{1,49}$", example: CAM-01 }
+                                name: { type: string, maxLength: 150 }
+                                type: { $ref: "#/components/schemas/FacilityType" }
+                                location: { type: string, maxLength: 500 }
+                                installedOn: { type: [string, "null"], format: date }
+                                status: { $ref: "#/components/schemas/FacilityStatus" }
+                                note: { type: [string, "null"], maxLength: 1000 }
+            responses:
+                "201":
+                    description: Thiết bị mới
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/FacilityResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "409":
+                    description: >-
+                        FACILITY_CODE_USED
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /facilities/{facilityId}:
+        get:
+            operationId: getFacility
+            tags: [Facilities]
+            summary: Chi tiết thiết bị kèm lịch sử trạng thái
+            description: >-
+                `history` mới nhất trước; null với HOMEOWNER.
+            parameters:
+                - name: facilityId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            responses:
+                "200":
+                    description: Thiết bị
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/FacilityResponse" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: >-
+                        FACILITY_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /facilities/{facilityId}/status:
+        post:
+            operationId: changeFacilityStatus
+            tags: [Facilities]
+            summary: Cập nhật trạng thái thiết bị
+            description: >-
+                ADMIN hoặc TECHNICIAN. `expectedStatus` là trạng thái người cập nhật đang thấy; nếu đã khác trả
+                `409 STATUS_CHANGED`. Gửi lại đúng thay đổi vừa làm trả `200` và không ghi thêm lịch sử.
+            parameters:
+                - name: facilityId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [status, expectedStatus]
+                            properties:
+                                status: { $ref: "#/components/schemas/FacilityStatus" }
+                                expectedStatus: { $ref: "#/components/schemas/FacilityStatus" }
+                                note: { type: [string, "null"], maxLength: 1000, description: Bắt buộc khi sang BROKEN hoặc OUT_OF_SERVICE }
+            responses:
+                "200":
+                    description: Thiết bị sau khi cập nhật
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/FacilityResponse" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: >-
+                        FACILITY_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "409":
+                    description: >-
+                        STATUS_CHANGED; SAME_STATUS khi trạng thái mới trùng trạng thái hiện tại.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /parking-registrations:
+        post:
+            operationId: registerVehicle
+            tags: [Parking]
+            summary: Chủ nhà đăng ký gửi xe tháng
+            description: >-
+                Chỉ HOMEOWNER, cho căn đang sở hữu. Biển số được viết hoa và bỏ khoảng trắng, dấu chấm, dấu gạch
+                (`30a-123.45` thành `30A12345`). Một xe chỉ có một đăng ký đang chờ hoặc đã duyệt.
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [apartmentId, licensePlate, vehicleType, requestedStartDate]
+                            properties:
+                                apartmentId: { $ref: "#/components/schemas/BlueMoonId" }
+                                licensePlate: { type: string, example: 30A-123.45 }
+                                vehicleType: { $ref: "#/components/schemas/VehicleType" }
+                                brand: { type: [string, "null"], maxLength: 100 }
+                                color: { type: [string, "null"], maxLength: 50 }
+                                requestedStartDate: { type: string, format: date, description: Không trước hôm nay }
+            responses:
+                "201":
+                    description: Đăng ký PENDING
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data: { $ref: "#/components/schemas/ParkingRegistration" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "409":
+                    description: >-
+                        REGISTRATION_EXISTS; VEHICLE_TYPE_MISMATCH khi biển số đã ghi với loại xe khác.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+        get:
+            operationId: listParkingRegistrations
+            tags: [Parking]
+            summary: Danh sách đăng ký gửi xe
+            description: >-
+                ADMIN xem tất cả; HOMEOWNER xem đăng ký mình đã gửi.
+            parameters:
+                - name: status
+                  in: query
+                  schema: { type: string, enum: [PENDING, APPROVED, REJECTED, CANCELLED, ENDED] }
+            responses:
+                "200":
+                    description: Danh sách
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/ParkingRegistration" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /parking-registrations/{registrationId}/review:
+        post:
+            operationId: reviewParkingRegistration
+            tags: [Parking]
+            summary: Admin duyệt hoặc từ chối đăng ký
+            description: >-
+                Chỉ ADMIN. Gửi lại cùng quyết định trả `200`.
+            parameters:
+                - name: registrationId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [decision]
+                            properties:
+                                decision: { type: string, enum: [APPROVED, REJECTED] }
+                                note: { type: [string, "null"], maxLength: 500, description: Bắt buộc khi REJECTED }
+            responses:
+                "200":
+                    description: Đăng ký sau khi duyệt
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data: { $ref: "#/components/schemas/ParkingRegistration" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: >-
+                        REGISTRATION_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "409":
+                    description: >-
+                        REGISTRATION_NOT_PENDING
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /parking-registrations/{registrationId}/monthly-passes:
+        post:
+            operationId: issueMonthlyPass
+            tags: [Parking]
+            summary: Admin cấp vé tháng
+            description: >-
+                Chỉ ADMIN, với đăng ký APPROVED. Vé có hiệu lực từ 00:00 ngày 1 tới 00:00 ngày 1 tháng sau, giờ Việt Nam.
+                Mỗi tháng một vé; cấp lại cùng tháng trả `200` và không tạo thêm.
+            parameters:
+                - name: registrationId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [period]
+                            properties:
+                                period: { type: string, pattern: "^\\d{4}-(0[1-9]|1[0-2])$", example: "2026-12" }
+            responses:
+                "201":
+                    description: Đã cấp vé mới
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data: { $ref: "#/components/schemas/ParkingRegistration" }
+                "200":
+                    description: Vé tháng này đã có
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data: { $ref: "#/components/schemas/ParkingRegistration" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: >-
+                        REGISTRATION_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "409":
+                    description: >-
+                        REGISTRATION_NOT_APPROVED
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /parking-areas:
+        get:
+            operationId: listParkingAreas
+            tags: [Parking]
+            summary: Khu đỗ và số chỗ còn trống
+            description: >-
+                ADMIN, GUARD, HOMEOWNER. `occupied` đếm mọi lượt gửi chưa ra, kể cả xe chưa ghi ô đỗ.
+            responses:
+                "200":
+                    description: Danh sách
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/ParkingArea" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /parking-sessions:
+        get:
+            operationId: listParkingSessions
+            tags: [Parking]
+            summary: Lượt gửi xe
+            description: >-
+                ADMIN, GUARD. Tối đa 200 lượt mới nhất.
+            parameters:
+                - name: open
+                  in: query
+                  schema: { type: string, enum: ["true", "false"] }
+                - name: areaId
+                  in: query
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+                - name: licensePlate
+                  in: query
+                  schema: { type: string }
+            responses:
+                "200":
+                    description: Danh sách
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/ParkingSession" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /parking-sessions/check-in:
+        post:
+            operationId: checkInVehicle
+            tags: [Parking]
+            summary: Ghi nhận xe vào
+            description: >-
+                ADMIN, GUARD. Xe có vé tháng còn hiệu lực nhận vé MONTHLY, xe khác nhận vé lượt theo loại xe. Xe lần
+                đầu vào cần `vehicleType`. Các lượt vào cùng khu được xử lý lần lượt nên không vượt sức chứa.
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [licensePlate, areaId]
+                            properties:
+                                licensePlate: { type: string }
+                                areaId: { $ref: "#/components/schemas/BlueMoonId" }
+                                vehicleType: { $ref: "#/components/schemas/VehicleType" }
+                                spaceCode: { type: [string, "null"], description: Ô đỗ nếu biết, ví dụ C01 }
+            responses:
+                "201":
+                    description: Lượt gửi mới
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data: { $ref: "#/components/schemas/ParkingSession" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "409":
+                    description: >-
+                        VEHICLE_ALREADY_INSIDE; AREA_FULL; WRONG_AREA; AREA_CLOSED; AREA_NOT_FOUND; SPACE_UNAVAILABLE.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /parking-sessions/{sessionId}/check-out:
+        post:
+            operationId: checkOutVehicle
+            tags: [Parking]
+            summary: Ghi nhận xe ra và thu phí
+            description: >-
+                ADMIN, GUARD. Vé tháng còn hiệu lực lúc ra thì miễn phí; hết hạn trong lúc gửi hoặc vé lượt thì thu một
+                lượt tiền mặt. Giải phóng ô đỗ. Gọi lại với lượt đã ra trả `200` cùng kết quả, không thu thêm.
+            parameters:
+                - name: sessionId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            responses:
+                "200":
+                    description: Lượt gửi đã kết thúc
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data: { $ref: "#/components/schemas/ParkingSession" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: >-
+                        SESSION_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
 components:
     securitySchemes:
         bearerAuth:
@@ -986,6 +2458,462 @@ components:
             properties:
                 data: { $ref: "#/components/schemas/Residency" }
 
+        FieldError:
+            type: object
+            required: [field, reason]
+            properties:
+                field:
+                    type: string
+                    description: Tên trường trong body hoặc query
+                    example: currentReading
+                reason:
+                    type: string
+                    description: >-
+                        REQUIRED, INVALID_FORMAT, INVALID_VALUE, UNKNOWN_FIELD, FUTURE_PERIOD,
+                        REQUIRED_FOR_FIRST_READING, REQUIRED_WHEN_PREVIOUS_DIFFERS, BELOW_PREVIOUS_READING,
+                        ALREADY_RECORDED, LATER_PERIOD_RECORDED, NEXT_PERIOD_LOCKED, ABOVE_NEXT_READING,
+                        NOT_FIRST_DAY_OF_MONTH, NOT_AFTER_CURRENT_RATE, PERIOD_ALREADY_INVOICED,
+                        REQUIRED_FOR_FIRST_RATE, DIFFERENT_FROM_CURRENT_RATE
+                    example: BELOW_PREVIOUS_READING
+
+        UtilityType:
+            type: string
+            enum: [ELECTRICITY, WATER]
+
+        ReadingValue:
+            description: Số không âm, tối đa 15 chữ số phần nguyên và 3 chữ số thập phân. Gửi dạng chuỗi hoặc số.
+            oneOf: [{ type: string }, { type: number }]
+            example: "1610.5"
+
+        FeeRate:
+            type: object
+            required: [id, unit, unitPrice, effectiveFrom, effectiveUntil]
+            properties:
+                id: { type: string }
+                unit: { type: string, example: kWh }
+                unitPrice: { type: string, description: Bốn chữ số thập phân, example: "3800.0000" }
+                effectiveFrom: { type: string, format: date, example: "2026-07-01" }
+                effectiveUntil:
+                    type: [string, "null"]
+                    format: date
+                    description: Ngày đầu tiên không còn áp dụng. Null là đang mở.
+
+        FeeRateResponse:
+            type: object
+            required: [data]
+            properties:
+                data: { $ref: "#/components/schemas/FeeRate" }
+
+        FeeType:
+            type: object
+            required: [id, code, name, description, status, currentRate, rates]
+            properties:
+                id: { type: string }
+                code: { type: string, example: ELECTRICITY }
+                name: { type: string, example: Tiền điện }
+                description: { type: [string, "null"] }
+                status: { type: string, enum: [ACTIVE, INACTIVE] }
+                currentRate:
+                    oneOf: [{ $ref: "#/components/schemas/FeeRate" }, { type: "null" }]
+                rates:
+                    type: array
+                    items: { $ref: "#/components/schemas/FeeRate" }
+
+        UtilityReading:
+            type: object
+            required: [id, apartmentId, utilityType, period, unit, previousReading, currentReading, consumption, note, recordedBy, recordedAt, locked, charge]
+            properties:
+                id: { type: string }
+                apartmentId: { type: string }
+                utilityType: { $ref: "#/components/schemas/UtilityType" }
+                period: { type: string, example: "2026-07" }
+                unit: { type: string, enum: [kWh, m3] }
+                previousReading: { type: string, example: "1430.500" }
+                currentReading: { type: string, example: "1610.500" }
+                consumption: { type: string, example: "180.000" }
+                note: { type: [string, "null"] }
+                recordedBy:
+                    type: object
+                    required: [id, displayName]
+                    properties:
+                        id: { type: string }
+                        displayName: { type: string }
+                recordedAt: { type: string, format: date-time }
+                locked:
+                    type: boolean
+                    description: True khi chỉ số đã nằm trong hóa đơn ISSUED và không sửa được.
+                charge:
+                    description: Tiền tạm tính theo đơn giá của kỳ. Null khi kỳ chưa có đơn giá.
+                    type: [object, "null"]
+                    required: [feeRateId, unitPrice, amount]
+                    properties:
+                        feeRateId: { type: string }
+                        unitPrice: { type: string, example: "3800.0000" }
+                        amount:
+                            type: string
+                            description: Đồng, số nguyên. consumption × unitPrice làm tròn nửa lên.
+                            example: "684000"
+
+        UtilityReadingResponse:
+            type: object
+            required: [data]
+            properties:
+                data: { $ref: "#/components/schemas/UtilityReading" }
+
+        InvoiceLine:
+            type: object
+            required: [feeCode, description, quantity, unit, unitPrice, amount, utilityReadingId]
+            properties:
+                id: { type: string, description: Chỉ có ở hóa đơn đã lưu }
+                feeCode: { type: string, example: ELECTRICITY }
+                feeName: { type: string, example: Tiền điện }
+                description: { type: string }
+                quantity: { type: string, example: "180.000" }
+                unit: { type: string, example: kWh }
+                unitPrice: { type: string, example: "3800.0000" }
+                amount: { type: string, description: Đồng, số nguyên, example: "684000" }
+                utilityReadingId: { type: [string, "null"] }
+
+        InvoicePreview:
+            type: object
+            required: [apartmentId, apartmentNumber, period, invoiceNumber, issuedInvoiceId, issuable, missing, lines, totalAmount]
+            properties:
+                apartmentId: { type: string }
+                apartmentNumber: { type: string }
+                period: { type: string, example: "2026-07" }
+                invoiceNumber: { type: string, example: HD-202607-A102 }
+                issuedInvoiceId: { type: [string, "null"] }
+                issuable: { type: boolean }
+                missing:
+                    type: array
+                    items:
+                        type: object
+                        required: [feeCode, reason]
+                        properties:
+                            feeCode: { type: string }
+                            reason: { type: string, enum: [READING_MISSING, RATE_MISSING] }
+                lines:
+                    type: array
+                    items: { $ref: "#/components/schemas/InvoiceLine" }
+                totalAmount: { type: string, example: "1139000" }
+
+        InvoiceSummary:
+            type: object
+            required: [id, invoiceNumber, apartmentId, apartmentNumber, period, status, issuedAt, issuedBy, dueDate, totalAmount, paidAmount, outstandingAmount, pendingAmount, payableAmount, paymentStatus]
+            properties:
+                id: { type: string }
+                invoiceNumber: { type: string }
+                apartmentId: { type: [string, "null"] }
+                apartmentNumber: { type: [string, "null"] }
+                period: { type: string }
+                status: { type: string, enum: [DRAFT, ISSUED, CANCELLED] }
+                issuedAt: { type: [string, "null"], format: date-time }
+                issuedBy:
+                    type: [object, "null"]
+                    properties:
+                        id: { type: string }
+                        displayName: { type: string }
+                dueDate: { type: string, format: date }
+                totalAmount: { type: string, example: "1139000" }
+                paidAmount: { type: string, example: "0" }
+                outstandingAmount: { type: string, example: "1139000", description: Công nợ, chỉ giảm khi giao dịch SUCCEEDED }
+                pendingAmount: { type: string, example: "0", description: Đang được giữ bởi giao dịch PENDING chưa hết hạn }
+                payableAmount: { type: string, example: "1139000", description: Còn có thể đưa vào giao dịch mới }
+                paymentStatus: { type: string, enum: [NOT_PAYABLE, UNPAID, PARTIALLY_PAID, PAID, OVERPAID] }
+
+        Invoice:
+            allOf:
+                - $ref: "#/components/schemas/InvoiceSummary"
+                - type: object
+                  required: [lines]
+                  properties:
+                      lines:
+                          type: array
+                          items: { $ref: "#/components/schemas/InvoiceLine" }
+
+        InvoiceResponse:
+            type: object
+            required: [data]
+            properties:
+                data: { $ref: "#/components/schemas/Invoice" }
+
+        Payment:
+            type: object
+            required: [id, reference, method, status, amount, initiatedAt, expiresAt, confirmedAt, providerReference, failureReason, allocations]
+            properties:
+                id: { type: string }
+                reference: { type: string }
+                method: { type: string, enum: [BANK_TRANSFER, CASH] }
+                status:
+                    type: string
+                    enum: [PENDING, SUCCEEDED, FAILED, CANCELLED, EXPIRED]
+                    description: PENDING đã quá `expiresAt` được trả là EXPIRED.
+                amount:
+                    type: string
+                    description: Tổng giao dịch với ADMIN; với HOMEOWNER là tổng các khoản thuộc căn đang sở hữu.
+                initiatedBy:
+                    type: [object, "null"]
+                    description: Chỉ trả cho ADMIN.
+                    properties:
+                        id: { type: string }
+                        displayName: { type: string }
+                initiatedAt: { type: string, format: date-time }
+                expiresAt: { type: [string, "null"], format: date-time }
+                confirmedAt: { type: [string, "null"], format: date-time }
+                providerReference: { type: [string, "null"] }
+                failureReason: { type: [string, "null"] }
+                resolvedBy:
+                    type: [object, "null"]
+                    description: Admin đã xác nhận hoặc từ chối. Chỉ trả cho ADMIN.
+                    properties:
+                        id: { type: string }
+                        displayName: { type: string }
+                allocations:
+                    type: array
+                    items:
+                        type: object
+                        required: [invoiceId, invoiceNumber, apartmentId, apartmentNumber, period, amount]
+                        properties:
+                            invoiceId: { type: string }
+                            invoiceNumber: { type: string }
+                            apartmentId: { type: [string, "null"] }
+                            apartmentNumber: { type: [string, "null"] }
+                            period: { type: string }
+                            amount: { type: string }
+
+        PaymentResponse:
+            type: object
+            required: [data]
+            properties:
+                data: { $ref: "#/components/schemas/Payment" }
+
+        RequestStatus:
+            type: string
+            enum: [NEW, IN_PROGRESS, RESOLVED, REJECTED, CANCELLED]
+
+        RequestCategory:
+            type: object
+            required: [id, code, name, description]
+            properties:
+                id: { type: string }
+                code: { type: string, example: MAINTENANCE }
+                name: { type: string }
+                description: { type: [string, "null"] }
+
+        ServiceRequestSummary:
+            type: object
+            required: [id, requestNumber, title, status, category, apartmentId, apartmentNumber, submittedBy, submittedAt, lastUpdatedAt, closedAt]
+            properties:
+                id: { type: string }
+                requestNumber: { type: string, example: PA-000001 }
+                title: { type: string }
+                status: { $ref: "#/components/schemas/RequestStatus" }
+                category:
+                    type: object
+                    properties:
+                        id: { type: string }
+                        code: { type: string }
+                        name: { type: string }
+                apartmentId: { type: [string, "null"] }
+                apartmentNumber: { type: [string, "null"] }
+                submittedBy:
+                    type: object
+                    properties:
+                        id: { type: string }
+                        displayName: { type: string }
+                submittedAt: { type: string, format: date-time }
+                lastUpdatedAt: { type: string, format: date-time, description: Lần ghi lịch sử gần nhất }
+                closedAt: { type: [string, "null"], format: date-time }
+
+        ServiceRequest:
+            allOf:
+                - $ref: "#/components/schemas/ServiceRequestSummary"
+                - type: object
+                  required: [description, history]
+                  properties:
+                      description: { type: string }
+                      history:
+                          type: array
+                          items:
+                              type: object
+                              required: [id, action, previousStatus, newStatus, content, recordedAt, recordedBy]
+                              properties:
+                                  id: { type: string }
+                                  action: { type: string, enum: [SUBMITTED, STATUS_CHANGED, REPLIED] }
+                                  previousStatus: { type: [string, "null"] }
+                                  newStatus: { type: [string, "null"] }
+                                  content: { type: [string, "null"], description: Ghi chú khi đổi trạng thái hoặc câu trả lời }
+                                  recordedAt: { type: string, format: date-time }
+                                  recordedBy:
+                                      type: object
+                                      properties:
+                                          id: { type: string }
+                                          displayName: { type: string }
+                                          role: { type: string }
+
+        ServiceRequestResponse:
+            type: object
+            required: [data]
+            properties:
+                data: { $ref: "#/components/schemas/ServiceRequest" }
+
+        Announcement:
+            type: object
+            required: [id, title, content, status, audience, apartments, createdAt, publishedAt, publishedBy, expiresAt, readAt]
+            properties:
+                id: { type: string }
+                title: { type: string }
+                content: { type: string }
+                status: { type: string, enum: [DRAFT, PUBLISHED, ARCHIVED] }
+                audience: { type: string, enum: [ALL, APARTMENTS] }
+                apartments:
+                    type: [array, "null"]
+                    description: Danh sách căn nhận; chỉ trả cho ADMIN.
+                    items:
+                        type: object
+                        properties:
+                            id: { type: string }
+                            apartmentNumber: { type: string }
+                createdAt: { type: string, format: date-time }
+                publishedAt: { type: [string, "null"], format: date-time }
+                publishedBy:
+                    type: [object, "null"]
+                    properties:
+                        id: { type: string }
+                        displayName: { type: string }
+                expiresAt: { type: [string, "null"], format: date-time }
+                readAt: { type: [string, "null"], format: date-time, description: Lần đầu chủ nhà mở; null với ADMIN }
+
+        AnnouncementResponse:
+            type: object
+            required: [data]
+            properties:
+                data: { $ref: "#/components/schemas/Announcement" }
+
+        FacilityStatus:
+            type: string
+            enum: [OPERATIONAL, MAINTENANCE, BROKEN, OUT_OF_SERVICE]
+
+        FacilityType:
+            type: string
+            enum: [ELEVATOR, WATER_PUMP, GENERATOR, FIRE_SAFETY, CAMERA, LIGHTING, OTHER]
+
+        FacilityStatusChange:
+            type: object
+            required: [id, previousStatus, newStatus, changedAt, note, changedBy]
+            properties:
+                id: { type: string }
+                previousStatus: { type: [string, "null"] }
+                newStatus: { $ref: "#/components/schemas/FacilityStatus" }
+                changedAt: { type: string, format: date-time }
+                note: { type: [string, "null"] }
+                changedBy:
+                    type: object
+                    properties:
+                        id: { type: string }
+                        displayName: { type: string }
+                        role: { type: string }
+
+        Facility:
+            type: object
+            required: [id, code, name, type, location, status, installedOn, statusChangedAt, lastChange]
+            properties:
+                id: { type: string }
+                code: { type: string }
+                name: { type: string }
+                type: { $ref: "#/components/schemas/FacilityType" }
+                location: { type: string }
+                status: { $ref: "#/components/schemas/FacilityStatus" }
+                installedOn: { type: [string, "null"], format: date }
+                statusChangedAt: { type: [string, "null"], format: date-time }
+                lastChange:
+                    description: Lần đổi gần nhất; null với HOMEOWNER.
+                    oneOf: [{ $ref: "#/components/schemas/FacilityStatusChange" }, { type: "null" }]
+                history:
+                    description: Chỉ có ở chi tiết; null với HOMEOWNER.
+                    type: [array, "null"]
+                    items: { $ref: "#/components/schemas/FacilityStatusChange" }
+
+        FacilityResponse:
+            type: object
+            required: [data]
+            properties:
+                data: { $ref: "#/components/schemas/Facility" }
+
+        VehicleType:
+            type: string
+            enum: [CAR, MOTORBIKE]
+
+        ParkingRegistration:
+            type: object
+            required: [id, status, apartmentId, apartmentNumber, vehicle, requestedStartDate, submittedAt, reviewedAt, reviewNote, monthlyPasses]
+            properties:
+                id: { type: string }
+                status: { type: string, enum: [PENDING, APPROVED, REJECTED, CANCELLED, ENDED] }
+                apartmentId: { type: string }
+                apartmentNumber: { type: string }
+                vehicle:
+                    type: object
+                    properties:
+                        licensePlate: { type: string, example: 30A12345 }
+                        vehicleType: { $ref: "#/components/schemas/VehicleType" }
+                        brand: { type: [string, "null"] }
+                        color: { type: [string, "null"] }
+                requestedStartDate: { type: string, format: date }
+                submittedAt: { type: string, format: date-time }
+                reviewedAt: { type: [string, "null"], format: date-time }
+                reviewNote: { type: [string, "null"] }
+                monthlyPasses:
+                    type: array
+                    items:
+                        type: object
+                        properties:
+                            id: { type: string }
+                            passNumber: { type: string, example: VT-202612-000001 }
+                            validFrom: { type: string, format: date-time }
+                            validUntil: { type: string, format: date-time }
+                            status: { type: string, enum: [ACTIVE, SUSPENDED, CANCELLED] }
+
+        ParkingArea:
+            type: object
+            required: [id, code, name, floor, vehicleType, status, capacity, occupied, available]
+            properties:
+                id: { type: string }
+                code: { type: string }
+                name: { type: string }
+                floor: { type: string }
+                vehicleType: { $ref: "#/components/schemas/VehicleType" }
+                status: { type: string, enum: [ACTIVE, CLOSED, MAINTENANCE] }
+                capacity: { type: integer }
+                occupied: { type: integer }
+                available: { type: integer }
+
+        ParkingSession:
+            type: object
+            required: [id, licensePlate, vehicleType, areaId, areaCode, spaceCode, ticket, monthlyPass, entryTime, exitTime, fee, collectedAmount, receiptNumber]
+            properties:
+                id: { type: string }
+                licensePlate: { type: string }
+                vehicleType: { $ref: "#/components/schemas/VehicleType" }
+                areaId: { type: string }
+                areaCode: { type: string }
+                spaceCode: { type: [string, "null"] }
+                ticket:
+                    type: object
+                    properties:
+                        code: { type: string, enum: [MONTHLY, TRIP_CAR, TRIP_MOTORBIKE] }
+                        name: { type: string }
+                monthlyPass:
+                    type: [object, "null"]
+                    properties:
+                        passNumber: { type: string }
+                        validUntil: { type: string, format: date-time }
+                entryTime: { type: string, format: date-time }
+                exitTime: { type: [string, "null"], format: date-time }
+                fee: { type: [string, "null"], description: Đồng; null khi xe chưa ra }
+                collectedAmount: { type: [string, "null"] }
+                receiptNumber: { type: [string, "null"], description: Có khi thu tiền, ví dụ PX-000002 }
+
         Error:
             type: object
             required: [error]
@@ -996,8 +2924,24 @@ components:
                     properties:
                         code: { type: string }
                         message: { type: string }
+                        fields:
+                            type: array
+                            description: Có khi lỗi gắn với trường cụ thể, để client đánh dấu đúng ô nhập.
+                            items: { $ref: "#/components/schemas/FieldError" }
 
     responses:
+        FieldErrors:
+            description: >-
+                INVALID_INPUT kèm `fields` liệt kê mọi trường sai trong cùng một lần gửi, hoặc INVALID_JSON.
+            content:
+                application/json:
+                    schema: { $ref: "#/components/schemas/Error" }
+                    example:
+                        error:
+                            code: INVALID_INPUT
+                            message: Utility reading details are invalid.
+                            fields:
+                                - { field: currentReading, reason: BELOW_PREVIOUS_READING }
         InvalidBody:
             description: INVALID_INPUT hoặc INVALID_JSON.
             content:

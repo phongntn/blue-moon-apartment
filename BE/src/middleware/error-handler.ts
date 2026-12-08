@@ -1,7 +1,15 @@
 import type { ErrorRequestHandler, Response } from "express";
 
-export function sendError(response: Response, status: number, code: string, message: string) {
-  response.status(status).json({ error: { code, message } });
+export type FieldError = { field: string; reason: string };
+
+export function sendError(
+  response: Response,
+  status: number,
+  code: string,
+  message: string,
+  fields?: readonly FieldError[],
+) {
+  response.status(status).json({ error: fields?.length ? { code, message, fields } : { code, message } });
 }
 
 export const handleRequestError: ErrorRequestHandler = (error, _request, response, next) => {

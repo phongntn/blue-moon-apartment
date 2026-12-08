@@ -17,6 +17,12 @@ services:
             - ./migrations/003_normalize_usernames.sql:/docker-entrypoint-initdb.d/003_normalize_usernames.sql:ro
             - ./migrations/004_residency_no_overlap.sql:/docker-entrypoint-initdb.d/004_residency_no_overlap.sql:ro
             - ./migrations/005_auth_session.sql:/docker-entrypoint-initdb.d/005_auth_session.sql:ro
+            - ./migrations/006_fee_rate_periods.sql:/docker-entrypoint-initdb.d/006_fee_rate_periods.sql:ro
+            - ./migrations/007_invoice_whole_vnd.sql:/docker-entrypoint-initdb.d/007_invoice_whole_vnd.sql:ro
+            - ./migrations/008_payment_confirmation.sql:/docker-entrypoint-initdb.d/008_payment_confirmation.sql:ro
+            - ./migrations/009_feedback_announcements.sql:/docker-entrypoint-initdb.d/009_feedback_announcements.sql:ro
+            - ./migrations/010_facility_status.sql:/docker-entrypoint-initdb.d/010_facility_status.sql:ro
+            - ./migrations/011_parking.sql:/docker-entrypoint-initdb.d/011_parking.sql:ro
             - ./seed.sql:/docker-entrypoint-initdb.d/900_seed.sql:ro
         healthcheck:
             test:
