@@ -6,7 +6,7 @@ Bản backend hiện tại hỗ trợ đăng nhập, gia hạn và đăng xuất
 | --- | --- |
 | Khởi động backend, chỉnh cổng và gửi request đầu tiên | [README của BE](../README.md) |
 | Tìm code và hiểu cách backend xử lý một request | [Kiến trúc backend](architecture.md) |
-| Tích hợp frontend hoặc gọi API trong Postman | [Hướng dẫn tích hợp API](api-guide.md) và [OpenAPI](../contracts/openapi.yaml) |
+| Tích hợp frontend hoặc gọi API trong Postman | [Hướng dẫn theo luồng](api-guide.md) · [Tra cứu fields, request và response](api-reference.md) · [OpenAPI](../contracts/openapi.yaml) |
 | Hiểu schema, seed, lịch sử gán chủ và cư trú | [Database và vòng đời dữ liệu](database.md) |
 | Xác minh một thay đổi với dữ liệu thử riêng | [Kiểm tra backend](verification.md) |
 | Đối chiếu tiền điện nước với kết quả tính tay | [Bộ dữ liệu tính tay](billing-dataset.md) |

@@ -2,6 +2,8 @@
 
 Base URL mặc định là `http://127.0.0.1:3000/api/v1` khi gọi từ cùng máy chạy backend. Health check dùng `http://127.0.0.1:3000/health`. [Hướng dẫn bật backend](../README.md) · [Đặc tả OpenAPI](../contracts/openapi.yaml)
 
+Khi cần biết một field có bắt buộc không, gửi ở path, query hay body, hoặc response trả kiểu dữ liệu gì, mở [Tra cứu request và response theo endpoint](api-reference.md). Trang này hướng dẫn thứ tự gọi API theo từng luồng.
+
 ## Endpoint hiện có
 
 Các path trong bảng tính từ `/api/v1`.
@@ -31,21 +33,21 @@ Các path trong bảng tính từ `/api/v1`.
 | `POST /apartments/{apartmentId}/invoices` | `ADMIN` | `201`, phát hành hóa đơn của kỳ. Phát hành lại cùng kỳ trả `200` với hóa đơn đã có. |
 | `GET /invoices` | `ADMIN`, `HOMEOWNER` | `200`, danh sách hóa đơn theo quyền, lọc theo `apartmentId`, `period`, `status`. |
 | `GET /invoices/{invoiceId}` | `ADMIN`, `HOMEOWNER` có quyền hiện tại với căn | `200`, chi tiết hóa đơn kèm các dòng phí. |
-| `POST /payments` | `ADMIN`, `HOMEOWNER` với hóa đơn của căn đang sở hữu | `201`, tạo giao dịch chờ xác nhận và giữ các khoản. Gửi lại cùng `reference` trả `200`. |
+| `POST /payments` | `ADMIN`, `HOMEOWNER` với hóa đơn của căn đang sở hữu | `201`, tạo giao dịch chờ xác nhận. Cùng người tạo gửi lại đúng nội dung và còn quyền xem ít nhất một khoản phân bổ nhận `200`. |
 | `GET /payments`, `GET /payments/{paymentId}` | `ADMIN`, `HOMEOWNER` | `200`, giao dịch theo quyền. Chủ nhà chỉ thấy khoản thuộc căn đang sở hữu. |
 | `POST /payments/{paymentId}/confirm` | `ADMIN` | `200`, xác nhận đã nhận tiền với mã giao dịch hoặc số phiếu thu. Gửi lại cùng mã không đổi kết quả. |
 | `POST /payments/{paymentId}/reject` | `ADMIN` | `200`, từ chối và giải phóng khoản giữ. |
-| `POST /payments/{paymentId}/cancel` | Người tạo giao dịch, `ADMIN` | `200`, hủy giao dịch đang chờ. |
+| `POST /payments/{paymentId}/cancel` | `ADMIN`, hoặc `HOMEOWNER` đã tạo giao dịch và còn quyền với tất cả căn có phân bổ | `200`, hủy giao dịch đang chờ. |
 | `GET /request-categories` | `ADMIN`, `HOMEOWNER` | `200`, danh mục phản ánh đang dùng. |
 | `POST /service-requests` | `HOMEOWNER` với căn đang sở hữu | `201`, phản ánh mới `NEW` kèm mã `PA-...`. |
-| `GET /service-requests`, `GET /service-requests/{requestId}` | `ADMIN` xem tất cả; `HOMEOWNER` chỉ phản ánh mình gửi | `200`, danh sách hoặc chi tiết kèm dòng thời gian. |
-| `POST /service-requests/{requestId}/status` | `ADMIN`; `HOMEOWNER` chỉ để hủy phản ánh `NEW` của mình | `200`, trạng thái mới và dòng lịch sử mới. |
+| `GET /service-requests`, `GET /service-requests/{requestId}` | `ADMIN` xem tất cả. `HOMEOWNER` xem phản ánh thuộc căn đang sở hữu. | `200`, danh sách hoặc chi tiết kèm dòng thời gian. |
+| `POST /service-requests/{requestId}/status` | `ADMIN`, hoặc `HOMEOWNER` hủy phản ánh `NEW` của căn đang sở hữu | `200`, chi tiết phản ánh sau cập nhật, kèm lịch sử. |
 | `POST /service-requests/{requestId}/replies` | `ADMIN` | `201`, thêm câu trả lời khi phản ánh chưa đóng. |
 | `GET /announcements`, `GET /announcements/{announcementId}` | `ADMIN`, `HOMEOWNER` | `200`, thông báo theo phạm vi nhận. |
 | `POST /announcements`, `PUT /announcements/{announcementId}` | `ADMIN` | Tạo (`201`) hoặc sửa nháp (`200`). |
 | `POST /announcements/{announcementId}/publish`, `/archive` | `ADMIN` | `200`, đăng hoặc lưu trữ. Gửi lại không đổi kết quả. |
 | `POST /announcements/{announcementId}/read` | `HOMEOWNER` | `200`, đánh dấu đã đọc. |
-| `GET /facilities`, `GET /facilities/{facilityId}` | `ADMIN`, `TECHNICIAN`; `HOMEOWNER` chỉ xem trạng thái | `200`, thiết bị, lần đổi gần nhất và lịch sử. |
+| `GET /facilities`, `GET /facilities/{facilityId}` | `ADMIN`, `TECHNICIAN`, `HOMEOWNER` | `200`, thông tin thiết bị và trạng thái. Admin và kỹ thuật viên xem được lần đổi gần nhất và lịch sử. |
 | `POST /facilities` | `ADMIN` | `201`, thêm thiết bị. |
 | `POST /facilities/{facilityId}/status` | `ADMIN`, `TECHNICIAN` | `200`, trạng thái mới kèm dòng lịch sử. |
 | `POST /parking-registrations` | `HOMEOWNER` với căn đang sở hữu | `201`, đăng ký gửi xe tháng `PENDING`. |
@@ -86,7 +88,7 @@ Mỗi lần gia hạn trả cặp token mới. Lưu cả `accessToken` và `refr
 3. Refresh trả `401 INVALID_REFRESH_TOKEN`: phiên đã hết hạn, đã đăng xuất, tài khoản bị khóa hoặc token đã bị thu hồi. Xóa cả hai token, hủy các request đang chờ và đưa người dùng về màn đăng nhập.
 4. Nếu request gửi lại sau khi refresh thành công vẫn nhận `401`, xử lý như bước 3.
 
-Backend chỉ chấp nhận một lần refresh cho mỗi refresh token. Hai lần refresh song song bằng cùng token sẽ kết thúc phiên, nên bước 1 là bắt buộc.
+Backend chỉ chấp nhận một lần refresh cho mỗi refresh token. Hai yêu cầu đồng thời dùng cùng token trả một `200`, một `401 INVALID_REFRESH_TOKEN`. Sau khi cả hai kết thúc, cả access token và refresh token từ phản hồi `200` của phiên đó đều hết hiệu lực.
 
 ### Lỗi mạng khác với phiên hết hiệu lực
 
@@ -94,7 +96,7 @@ Chỉ `401` mới cho biết phiên không còn dùng được. Khi request ho�
 
 ### Đăng xuất
 
-Gửi `POST /auth/logout` với refresh token hiện tại, rồi xóa cả hai token và về màn đăng nhập. Xóa token trên thiết bị cả khi request lỗi mạng. API trả `204` kể cả khi phiên đã hết hạn hoặc đã bị thu hồi.
+Gửi `POST /auth/logout` với refresh token hiện tại, rồi xóa cả hai token và về màn đăng nhập. Xóa token trên thiết bị cả khi request lỗi mạng. API trả `204` kể cả khi phiên đã hết hạn hoặc đã bị thu hồi. Nếu refresh chạy cùng lúc, backend vẫn thu hồi đúng phiên của thiết bị đã đăng xuất. Bỏ qua phản hồi refresh đến sau khi đã đăng xuất.
 
 ## Gán và chuyển chủ từ desktop
 
@@ -161,23 +163,23 @@ Trong dữ liệu cư trú, `id` là ID lần cư trú, còn `resident.id` là I
 
 - Không dùng cổng thanh toán. Chủ nhà chuyển khoản hoặc nộp tiền mặt, rồi Admin xác nhận thủ công trên desktop. Chỉ `ADMIN` được xác nhận hoặc từ chối.
 - Bằng chứng là `providerReference`: mã giao dịch ngân hàng với `BANK_TRANSFER`, số phiếu thu với `CASH`. Mỗi mã chỉ xác nhận được một giao dịch. Backend lưu người xác nhận và thời điểm.
-- Trạng thái: `PENDING` → `SUCCEEDED` khi Admin xác nhận; → `FAILED` khi Admin từ chối; → `CANCELLED` khi người tạo hủy; → `EXPIRED` sau 24 giờ chưa xác nhận. Chỉ `PENDING` mới chuyển được.
+- Admin xác nhận `PENDING` thành `SUCCEEDED` hoặc từ chối thành `FAILED`. Admin hoặc chủ nhà đã tạo và vẫn sở hữu mọi căn có phân bổ mới được hủy cả giao dịch. Hủy khi thiếu quyền trả `404 PAYMENT_NOT_FOUND`. Giao dịch `PENDING` hết hạn sau 24 giờ chưa xác nhận.
 - Khi tạo giao dịch, gửi `reference` là mã client tự sinh (ví dụ UUID) cho mỗi lần bấm trả, và `allocations` gồm từng hóa đơn với số tiền trả. Số tiền là đồng nguyên dương và không vượt `payableAmount` của hóa đơn.
-- Gửi lại sau timeout với cùng `reference` và nội dung trả `200` với giao dịch đã tạo, không tạo thêm.
+- Cùng người tạo gửi lại đúng `reference` và nội dung nhận `200` với cùng `id` và phạm vi hiện tại. Nếu đã mất quyền với mọi khoản phân bổ, API trả `404 PAYMENT_NOT_FOUND`. Một `reference` thuộc giao dịch khác trả `409 PAYMENT_REFERENCE_USED`.
 - Trên hóa đơn, `outstandingAmount` là công nợ và chỉ giảm khi giao dịch `SUCCEEDED`. `pendingAmount` là phần đang được giữ bởi giao dịch chờ. `payableAmount = outstandingAmount − pendingAmount` là số còn đưa được vào giao dịch mới. Khi giao dịch thất bại, bị hủy hoặc hết hạn, khoản giữ được giải phóng.
-- Hai giao dịch đồng thời trên cùng hóa đơn được xử lý lần lượt, nên tổng giữ không vượt số còn nợ. Giao dịch có thể trả nhiều hóa đơn của nhiều căn; chủ nhà chỉ thấy các khoản thuộc căn đang sở hữu và không thấy người tạo.
+- Hai yêu cầu tạo giống nhau chạy đồng thời chỉ tạo một giao dịch. Hai giao dịch khác nhau trên cùng hóa đơn được xử lý lần lượt để tổng giữ không vượt số còn nợ. Chủ nhà xem lịch sử và tổng tiền của những khoản thuộc căn đang sở hữu. `initiatedBy` và `resolvedBy` trả `null` cho chủ nhà. `providerReference` và `failureReason` cũng trả `null` khi giao dịch có phần ngoài quyền xem.
 
 ## Phản ánh và thông báo
 
 - Chủ nhà gửi phản ánh cho căn đang sở hữu, chọn danh mục từ `GET /request-categories`. Chưa hỗ trợ đính kèm ảnh.
-- Chỉ người gửi và Admin xem được phản ánh. Chủ nhà khác, kể cả chủ mới của căn, nhận `404`.
+- Admin xem mọi phản ánh. Chủ nhà xem phản ánh và lịch sử của các căn đang sở hữu. Chi tiết hoặc thao tác trên phản ánh ngoài phạm vi trả `404 REQUEST_NOT_FOUND`. Lịch sử giữ ID và tên hiển thị của người gửi cũng như các mốc xử lý.
 - Đường đi trạng thái:
 
   | Từ | Sang | Ai |
   | --- | --- | --- |
   | `NEW` | `IN_PROGRESS`, `REJECTED` | Admin |
   | `IN_PROGRESS` | `RESOLVED`, `REJECTED` | Admin |
-  | `NEW` | `CANCELLED` | Chủ nhà đã gửi |
+  | `NEW` | `CANCELLED` | Chủ nhà hiện tại của căn |
 
   `RESOLVED`, `REJECTED`, `CANCELLED` là kết thúc. Chuyển sang `RESOLVED` hoặc `REJECTED` phải có `note` để chủ nhà biết kết quả.
 - Mỗi lần đổi trạng thái gửi `expectedStatus` là trạng thái đang hiển thị. Nếu người khác đã đổi trước, API trả `409 STATUS_CHANGED`; tải lại phản ánh rồi quyết định tiếp. Gửi lại đúng thay đổi vừa làm sau timeout trả `200` và không ghi thêm lịch sử.
@@ -189,7 +191,7 @@ Trong dữ liệu cư trú, `id` là ID lần cư trú, còn `resident.id` là I
 
 - Vai trò mới `TECHNICIAN` (kỹ thuật viên), tài khoản mẫu `kythuat`. Kỹ thuật viên chỉ dùng được API thiết bị; các API khác trả `403`.
 - Trạng thái: `OPERATIONAL` (hoạt động), `MAINTENANCE` (đang bảo trì), `BROKEN` (hỏng), `OUT_OF_SERVICE` (ngừng sử dụng). Chuyển giữa các trạng thái nào cũng được, nhưng sang `BROKEN` hoặc `OUT_OF_SERVICE` phải có `note`.
-- Admin và kỹ thuật viên thấy ai đổi, lúc nào, ghi chú gì (`lastChange`, `history`). Chủ nhà chỉ thấy thiết bị có đang hoạt động không.
+- Admin và kỹ thuật viên thấy ai đổi, lúc nào, ghi chú gì (`lastChange`, `history`). Chủ nhà thấy thông tin thiết bị và trạng thái, với hai trường lịch sử trả `null` khi có trong response.
 - Mỗi lần cập nhật gửi `expectedStatus` là trạng thái đang hiển thị. Hai người cùng cập nhật từ một trạng thái cũ thì người sau nhận `409 STATUS_CHANGED` và phải tải lại. Gửi lại đúng thay đổi vừa làm trả `200`.
 - Trạng thái hiện tại chỉ đổi qua một dòng lịch sử; database từ chối dòng lịch sử không bắt đầu từ trạng thái hiện tại.
 
@@ -249,6 +251,6 @@ Khi lỗi gắn với dữ liệu nhập, `error.fields` liệt kê từng trư�
 | `404 ACCOUNT_NOT_FOUND`, `RESIDENT_NOT_FOUND` hoặc `RESIDENCY_NOT_FOUND` | Kiểm tra ID và tải lại dữ liệu. Hồ sơ chỉ sửa được khi người đó đang ở đúng căn. |
 | `409 ACCOUNT_ALREADY_EXISTS` hoặc `ACCOUNT_STATUS_CONFLICT` | Kiểm tra username/email đã dùng hoặc trạng thái tài khoản trước khi khóa. |
 | `409 RESIDENCY_PERIOD_CONFLICT` hoặc `RESIDENCY_ALREADY_ENDED` | Tải lại lịch sử. Kiểm tra khoảng ngày bị chồng hoặc lần cư trú đã có ngày ra. |
-| `413 PAYLOAD_TOO_LARGE` | Các endpoint nhận JSON giới hạn body ở 8 KB. Kiểm tra lại dữ liệu gửi đi. |
+| `413 PAYLOAD_TOO_LARGE` | Giới hạn body JSON là 64 KiB với thông báo, 16 KiB với thanh toán và phản ánh, 8 KiB với các nhóm còn lại có JSON body. |
 | `422 INVALID_HOMEOWNER` | Kiểm tra ID và chọn tài khoản chủ nhà đang hoạt động. |
 | `500 INTERNAL_ERROR` | Báo lỗi hệ thống. Nếu một lệnh ghi gặp lỗi hoặc timeout, tải lại trạng thái trước khi thử lại. |
