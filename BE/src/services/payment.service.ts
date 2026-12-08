@@ -40,6 +40,7 @@ function paymentData(row: PaymentRow, allowed: bigint[] | null) {
     const allocations = row.payment_allocation.filter(
         (a) => allowed === null || (a.invoice.apartment_id !== null && allowed.includes(a.invoice.apartment_id)),
     );
+    const fullyVisible = allocations.length === row.payment_allocation.length;
     const visibleAmount = allocations.reduce((sum, a) => sum.plus(a.allocated_amount), new Prisma.Decimal(0));
     const status = row.status === "PENDING" && !isActiveHold(row, new Date()) ? "EXPIRED" : row.status;
 
@@ -55,8 +56,8 @@ function paymentData(row: PaymentRow, allowed: bigint[] | null) {
         initiatedAt: row.initiated_at.toISOString(),
         expiresAt: row.expires_at?.toISOString() ?? null,
         confirmedAt: row.confirmed_at?.toISOString() ?? null,
-        providerReference: row.provider_reference,
-        failureReason: row.failure_reason,
+        providerReference: fullyVisible ? row.provider_reference : null,
+        failureReason: fullyVisible ? row.failure_reason : null,
         resolvedBy: row.resolved_by && allowed === null
             ? { id: row.resolved_by.account_id.toString(), displayName: row.resolved_by.display_name }
             : null,
@@ -120,19 +121,8 @@ export async function startPayment(user: UserProfile, body: unknown) {
 
     switch (result.kind) {
         case "created":
-            return { kind: "created", data: paymentData(result.payment, null) } as const;
-        case "exists": {
-            // A retry after a timeout returns the payment the first request created.
-            const same = result.payment.initiated_by_account_id === BigInt(user.id) &&
-                result.payment.payment_method === input.method &&
-                result.payment.payment_allocation.length === allocations.length &&
-                allocations.every((a) => result.payment.payment_allocation.some(
-                    (stored) => stored.invoice_id === a.invoiceId && stored.allocated_amount.equals(a.amount),
-                ));
-            return same
-                ? { kind: "ok", data: paymentData(result.payment, null) } as const
-                : { kind: "reference-used" } as const;
-        }
+        case "ok":
+            return { kind: result.kind, data: paymentData(result.payment, result.allowed) } as const;
         case "allocation-problems":
             return {
                 kind: "allocation-problems",
@@ -141,6 +131,8 @@ export async function startPayment(user: UserProfile, body: unknown) {
                     reason: p.reason,
                 })),
             } as const;
+        default:
+            return result;
     }
 }
 
@@ -188,10 +180,7 @@ export async function cancel(user: UserProfile, rawPaymentId: unknown) {
         actor: BigInt(user.id),
         onlyInitiator: scope.kind === "homeowner",
     });
-    if (result.kind !== "ok") return result;
-
-    const visible = await findPayment(scope, paymentId);
-    return { kind: "ok", data: paymentData(result.payment, visible?.allowed ?? null) } as const;
+    return result.kind === "ok" ? { kind: "ok", data: paymentData(result.payment, result.allowed) } as const : result;
 }
 
 export async function getPayments(user: UserProfile, query: Record<string, unknown>) {

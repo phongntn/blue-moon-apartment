@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { prisma } from "../db.ts";
 import { Prisma } from "../generated/prisma/client.ts";
-import { ownedApartmentIds } from "./payment.repository.ts";
+import { findCurrentOwnershipForApartment, lockApartmentsForOwnership, ownedApartmentIds } from "./ownership.repository.ts";
 
 type Tx = Prisma.TransactionClient;
 
-/** Who is asking: admins see every request, homeowners only those they submitted. */
+/** Homeowners see requests for the apartments they currently own. */
 export type RequestScope = { kind: "admin" } | { kind: "homeowner"; accountId: bigint };
 
 export const finalStatuses = ["RESOLVED", "REJECTED", "CANCELLED"];
@@ -18,7 +18,6 @@ const requestSelect = {
     submitted_at: true,
     current_status: true,
     closed_at: true,
-    submitted_by_account_id: true,
     apartment_id: true,
     apartment: { select: { apartment_number: true } },
     request_category: { select: { category_id: true, category_code: true, category_name: true } },
@@ -63,10 +62,10 @@ export function createRequest(input: CreateInput) {
         });
         if (!category || category.status !== "ACTIVE") return { kind: "category-not-found" } as const;
 
-        const owned = await ownedApartmentIds(tx, input.accountId);
-        if (!owned.includes(input.apartmentId)) return { kind: "apartment-not-owned" } as const;
-
+        await lockApartmentsForOwnership(tx, [input.apartmentId]);
         const now = new Date();
+        const ownership = await findCurrentOwnershipForApartment(input.apartmentId, now, tx);
+        if (ownership?.homeowner_account_id !== input.accountId) return { kind: "apartment-not-owned" } as const;
         // The readable number needs the id, so insert with a placeholder and rename.
         const created = await tx.service_request.create({
             data: {
@@ -99,41 +98,47 @@ export function createRequest(input: CreateInput) {
             select: requestSelect,
         });
         return { kind: "created", request } as const;
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }
 
-function scopeWhere(scope: RequestScope): Prisma.service_requestWhereInput {
-    return scope.kind === "homeowner" ? { submitted_by_account_id: scope.accountId } : {};
+async function scopeWhere(tx: Tx, scope: RequestScope): Promise<Prisma.service_requestWhereInput> {
+    return scope.kind === "homeowner" ? { apartment_id: { in: await ownedApartmentIds(tx, scope.accountId) } } : {};
 }
 
 type ListFilters = { status: string | null; categoryId: bigint | null; apartmentId: bigint | null };
 
 export function listRequests(scope: RequestScope, filters: ListFilters) {
-    return prisma.service_request.findMany({
+    return prisma.$transaction(async (tx) => tx.service_request.findMany({
         where: {
-            ...scopeWhere(scope),
+            ...await scopeWhere(tx, scope),
             ...(filters.status ? { current_status: filters.status } : {}),
             ...(filters.categoryId ? { category_id: filters.categoryId } : {}),
-            ...(filters.apartmentId ? { apartment_id: filters.apartmentId } : {}),
+            ...(filters.apartmentId ? { AND: { apartment_id: filters.apartmentId } } : {}),
         },
         orderBy: { request_id: "desc" },
         select: requestSelect,
-    });
+    }), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
 export function findRequest(scope: RequestScope, requestId: bigint) {
-    return prisma.service_request.findFirst({
-        where: { request_id: requestId, ...scopeWhere(scope) },
+    return prisma.$transaction(async (tx) => tx.service_request.findFirst({
+        where: { request_id: requestId, ...await scopeWhere(tx, scope) },
         select: requestSelect,
-    });
+    }), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
 async function lockRequest(tx: Tx, scope: RequestScope, requestId: bigint) {
-    const rows = await tx.$queryRaw<{ request_id: bigint }[]>`
-        SELECT request_id FROM blue_moon.service_request WHERE request_id = ${requestId} FOR UPDATE
+    const [row] = await tx.$queryRaw<{ apartment_id: bigint | null }[]>`
+        SELECT apartment_id FROM blue_moon.service_request WHERE request_id = ${requestId} FOR UPDATE
     `;
-    if (rows.length === 0) return null;
-    return tx.service_request.findFirst({ where: { request_id: requestId, ...scopeWhere(scope) }, select: requestSelect });
+    if (!row) return null;
+    if (scope.kind === "homeowner") {
+        if (row.apartment_id === null) return null;
+        await lockApartmentsForOwnership(tx, [row.apartment_id]);
+        const ownership = await findCurrentOwnershipForApartment(row.apartment_id, new Date(), tx);
+        if (ownership?.homeowner_account_id !== scope.accountId) return null;
+    }
+    return tx.service_request.findUnique({ where: { request_id: requestId }, select: requestSelect });
 }
 
 type StatusInput = {
@@ -184,7 +189,7 @@ export function changeStatus(input: StatusInput) {
         });
         const updated = await tx.service_request.findUniqueOrThrow({ where: { request_id: input.requestId }, select: requestSelect });
         return { kind: "ok", request: updated } as const;
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }
 
 export function addReply(requestId: bigint, actor: bigint, content: string) {

@@ -1,6 +1,28 @@
 import { prisma } from "../db.ts";
 import { Prisma } from "../generated/prisma/client.ts";
 
+export async function lockApartmentsForOwnership(tx: Prisma.TransactionClient, apartmentIds: bigint[]) {
+    if (apartmentIds.length === 0) return;
+    // Transfer takes FOR UPDATE on the same rows before changing ownership.
+    await tx.$queryRaw`
+        SELECT apartment_id FROM blue_moon.apartment
+        WHERE apartment_id IN (${Prisma.join(apartmentIds)})
+        ORDER BY apartment_id FOR SHARE
+    `;
+}
+
+export async function ownedApartmentIds(db: Prisma.TransactionClient, accountId: bigint, now = new Date()) {
+    const rows = await db.ownership_assignment.findMany({
+        where: {
+            homeowner_account_id: accountId,
+            effective_from: { lte: now },
+            OR: [{ effective_until: null }, { effective_until: { gt: now } }],
+        },
+        select: { apartment_id: true },
+    });
+    return rows.map((row) => row.apartment_id);
+}
+
 type InitialOwnershipInput = {
     apartmentId: bigint;
     homeownerAccountId: bigint;

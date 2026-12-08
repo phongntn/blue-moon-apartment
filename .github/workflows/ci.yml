@@ -1,0 +1,67 @@
+name: Backend CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: BE
+    services:
+      postgres:
+        image: postgres:18.6
+        env:
+          POSTGRES_DB: blue_moon_test
+          POSTGRES_USER: blue_moon_test
+          POSTGRES_PASSWORD: blue_moon_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U blue_moon_test -d blue_moon_test"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: BE/.nvmrc
+      - run: npm ci
+      - run: npm run prisma:generate
+        env:
+          DATABASE_URL: postgresql://blue_moon_test@127.0.0.1/blue_moon_test
+      - run: npm run typecheck
+      - name: PostgreSQL regressions
+        env:
+          TEST_DATABASE_URL: postgresql://blue_moon_test:blue_moon_test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/blue_moon_test
+        run: |
+          npm run test:db:init
+          npm test
+      - run: docker build .
+
+  backend-windows:
+    name: Backend install and typecheck (Windows)
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: BE
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: BE/.nvmrc
+      - run: npm.cmd ci
+      - run: npm.cmd run prisma:generate
+        env:
+          DATABASE_URL: postgresql://blue_moon_test@127.0.0.1/blue_moon_test
+      - run: npm.cmd run typecheck

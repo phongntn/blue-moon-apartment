@@ -1,10 +1,21 @@
 # Kiểm tra backend
 
-Dùng trang này để kiểm tra một thay đổi về xác thực, căn hộ hoặc Docker trước khi bàn giao. Luồng gán và chuyển chủ sẽ ghi dữ liệu, nên trước tiên hãy tạo một stack riêng từ dữ liệu mẫu.
+Dùng trang này để kiểm tra backend thủ công trước khi bàn giao. Chạy [bộ hồi quy tự động](../README.md#chạy-hồi-quy-trên-postgresql-riêng) cho xác thực, gán/chuyển chủ, hóa đơn và phạm vi thanh toán/phản ánh. Các ca thủ công bên dưới dùng stack thử riêng từ dữ liệu mẫu. Dùng fixture ban đầu riêng cho các nhóm gán/chuyển chủ (1–7), phiên (8–14), hóa đơn (15–23), thanh toán (24–27), phản ánh (28–30) và các nghiệp vụ sau đó.
 
 ## Chuẩn bị môi trường thử
 
 Chạy từ `BE/`. Ví dụ dùng project Compose `blue-moon-verify` với cổng API `13000` và cổng database `55433`. Chọn tên project mới hoặc bắt đầu với volume thử trống để có đúng dữ liệu ban đầu.
+
+**Windows PowerShell**
+
+```powershell
+$env:BLUE_MOON_API_PORT = '13000'
+$env:BLUE_MOON_DB_PORT = '55433'
+docker compose -p blue-moon-verify -f database/local-db/compose.yaml --profile app up --build -d --wait
+Invoke-RestMethod http://127.0.0.1:13000/health
+```
+
+**Bash trên Linux/macOS hoặc WSL**
 
 ```bash
 BLUE_MOON_API_PORT=13000 BLUE_MOON_DB_PORT=55433 \
@@ -32,7 +43,7 @@ Health check cần trả `{"status":"ok","database":"connected"}`. Đặt biến
 | 11 | Login `hung`. Admin khóa tài khoản Hùng. Dùng token Hùng gọi `/me` và refresh. | `/me` trả `401 UNAUTHORIZED`, refresh trả `401 INVALID_REFRESH_TOKEN`. Chạy ca này sau cùng vì Hùng bị khóa. |
 | 12 | Refresh với body `{}` hoặc `{"refreshToken":"abc"}`. | `400 INVALID_INPUT`. |
 | 13 | Login `admin` hai lần để có phiên A và B (hai thiết bị). Logout phiên A, rồi gọi `/me` bằng access token của A và B, sau đó refresh phiên B. | `/me` của A trả `401 UNAUTHORIZED`; `/me` của B trả `200`; refresh B trả `200`. |
-| 14 | Login `admin`, gửi đồng thời hai `POST /auth/refresh` với cùng refresh token. | Một request trả `200`, request còn lại trả `401 INVALID_REFRESH_TOKEN`, và phiên đó kết thúc. |
+| 14 | Login `admin`, gửi đồng thời hai `POST /auth/refresh` với cùng refresh token. Đợi cả hai hoàn tất rồi gọi `/me` và refresh bằng cặp token vừa nhận. | Một request trả `200`, request còn lại trả `401 INVALID_REFRESH_TOKEN`. Cặp token vừa nhận lần lượt trả `401 UNAUTHORIZED` và `401 INVALID_REFRESH_TOKEN`. |
 | 15 | Nhập 8 dòng của [bộ dữ liệu tính tay](billing-dataset.md) cho A102 bằng admin. | Mỗi dòng `201`; `consumption`, `charge.unitPrice` và `charge.amount` khớp bảng. |
 | 16 | Gửi lại dòng 8 với cùng chỉ số, rồi với `currentReading` khác. | Lần đầu `200` và danh sách vẫn 8 dòng; lần sau `409 READING_ALREADY_EXISTS` với `fields` trỏ vào `period`. |
 | 17 | Gửi body `{}`; gửi `currentReading` thấp hơn chỉ số kỳ trước; ghi lần đầu cho A103 mà thiếu `previousReading`. | `400 INVALID_INPUT`; `fields` lần lượt có `REQUIRED` cho ba trường, `BELOW_PREVIOUS_READING`, `REQUIRED_FOR_FIRST_READING`. |
@@ -46,7 +57,7 @@ Health check cần trả `{"status":"ok","database":"connected"}`. Đặt biến
 | 25 | Gửi lại cùng request; gửi hai giao dịch 300.000 vào B cùng lúc. | Request lặp trả `200` cùng `id`. Hai giao dịch đồng thời: một `201`, một `409 ALLOCATION_REJECTED`. |
 | 26 | Admin xác nhận với `{"providerReference":"VCB-0001"}`, rồi gửi lại cùng request. | Hai lần đều `200 SUCCEEDED`. A còn nợ 0 (`PAID`), B còn 400.000 (`PARTIALLY_PAID`). |
 | 27 | Tạo giao dịch khác cho B và xác nhận bằng `VCB-0001`; sau đó từ chối giao dịch đó. | `409 PROVIDER_REFERENCE_USED`; từ chối trả `200 FAILED` và `payableAmount` của B trở lại 400.000. |
-| 28 | Hùng gửi `POST /service-requests` cho A101 với danh mục MAINTENANCE; gửi cho A103. | `201 NEW`, mã `PA-...`; A103 trả `403 APARTMENT_NOT_OWNED`. Lan mở phản ánh của Hùng nhận `404`. |
+| 28 | Trước khi chuyển chủ, Hùng gửi `POST /service-requests` cho A101 với danh mục MAINTENANCE; gửi cho A103. | `201 NEW`, mã `PA-...`; A103 trả `403 APARTMENT_NOT_OWNED`. Lan mở phản ánh A101 nhận `404` trong khi A101 vẫn thuộc Hùng. |
 | 29 | Hai Admin cùng gửi đổi trạng thái với `expectedStatus: "NEW"`, một sang `IN_PROGRESS`, một sang `REJECTED`. | Một `200`, một `409 STATUS_CHANGED`. |
 | 30 | Admin trả lời, rồi chuyển `RESOLVED` không có `note`, sau đó có `note`. | Trả lời `201`; thiếu `note` trả `400`; có `note` trả `200` và `closedAt` có giá trị. Hùng thấy đủ 4 dòng lịch sử. |
 | 31 | Admin đăng thông báo `ALL`, thông báo `APARTMENTS` cho A103 và nháp cho A101. | Hùng chỉ thấy thông báo cả tòa. Sau khi đăng nháp A101, Hùng thấy thêm thông báo này; Lan vẫn chỉ thấy thông báo cả tòa. |

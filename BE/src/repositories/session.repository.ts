@@ -1,4 +1,5 @@
 import { prisma } from "../db.ts";
+import { Prisma } from "../generated/prisma/client.ts";
 
 const accountSelect = {
     account_id: true,
@@ -40,6 +41,20 @@ type RotateInput = {
     absoluteLifetimeMs: number;
 };
 
+function findUsedToken(tx: Prisma.TransactionClient, tokenHash: string) {
+    return tx.auth_session_used_refresh_token.findUnique({
+        where: { token_hash: tokenHash },
+        select: { session_id: true },
+    });
+}
+
+function revokeSession(tx: Prisma.TransactionClient, sessionId: bigint, now: Date) {
+    return tx.auth_session.updateMany({
+        where: { session_id: sessionId, revoked_at: null },
+        data: { revoked_at: now },
+    });
+}
+
 export function rotateSession(input: RotateInput) {
     const { presentedHash, nextHash, now } = input;
 
@@ -56,21 +71,16 @@ export function rotateSession(input: RotateInput) {
         });
 
         if (!session) {
-            // A token that was already rotated away is being replayed: end that session.
-            const reused = await tx.auth_session.updateMany({
-                where: { previous_token_hash: presentedHash, revoked_at: null },
-                data: { revoked_at: now },
-            });
-            return { kind: reused.count > 0 ? "reused" : "not-found" } as const;
+            const used = await findUsedToken(tx, presentedHash);
+            if (!used) return { kind: "not-found" } as const;
+            await revokeSession(tx, used.session_id, now);
+            return { kind: "reused" } as const;
         }
 
         if (session.revoked_at) return { kind: "revoked" } as const;
 
         if (session.expires_at <= now || session.user_account.status !== "ACTIVE") {
-            await tx.auth_session.updateMany({
-                where: { session_id: session.session_id, revoked_at: null },
-                data: { revoked_at: now },
-            });
+            await revokeSession(tx, session.session_id, now);
             return { kind: "expired" } as const;
         }
 
@@ -91,7 +101,14 @@ export function rotateSession(input: RotateInput) {
                 expires_at: expiresAt,
             },
         });
-        if (rotated.count !== 1) return { kind: "revoked" } as const;
+        if (rotated.count !== 1) {
+            // A second refresh may already have rotated the hash we read.
+            await revokeSession(tx, session.session_id, now);
+            return { kind: "revoked" } as const;
+        }
+        await tx.auth_session_used_refresh_token.create({
+            data: { token_hash: presentedHash, session_id: session.session_id },
+        });
 
         return {
             kind: "rotated",
@@ -99,18 +116,15 @@ export function rotateSession(input: RotateInput) {
             account: session.user_account,
             expiresAt,
         } as const;
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }
 
 export function revokeSessionByToken(refreshTokenHash: string, now: Date) {
-    return prisma.auth_session.updateMany({
-        where: {
-            OR: [
-                { refresh_token_hash: refreshTokenHash },
-                { previous_token_hash: refreshTokenHash },
-            ],
-            revoked_at: null,
-        },
-        data: { revoked_at: now },
-    });
+    return prisma.$transaction(async (tx) => {
+        const session = await tx.auth_session.findUnique({
+            where: { refresh_token_hash: refreshTokenHash },
+            select: { session_id: true },
+        }) ?? await findUsedToken(tx, refreshTokenHash);
+        if (session) await revokeSession(tx, session.session_id, now);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }

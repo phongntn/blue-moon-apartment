@@ -17,10 +17,11 @@ Blue Moon dùng PostgreSQL 18. Tên database local và schema ứng dụng đề
 | [Migration 009](../database/local-db/migrations/009_feedback_announcements.sql) | Ràng buộc trạng thái đóng của phản ánh và loại dòng lịch sử; thêm phạm vi nhận thông báo, bảng `announcement_apartment` và `announcement_read`. |
 | [Migration 010](../database/local-db/migrations/010_facility_status.sql) | Giới hạn trạng thái và loại thiết bị; trigger ghi trạng thái hiện tại theo dòng lịch sử mới. |
 | [Migration 011](../database/local-db/migrations/011_parking.sql) | Loại xe cho xe và khu đỗ; phí lượt ở loại vé; một đăng ký đang hiệu lực mỗi xe; một vé tháng mỗi tháng. |
+| [Migration 012](../database/local-db/migrations/012_auth_session_used_refresh_token.sql) | Lưu mọi hash refresh token đã đổi từ lúc nâng cấp và chép hash liền trước còn lưu của phiên cũ. |
 | [Seed](../database/local-db/seed.sql) | Tạo tài khoản, căn hộ, gán chủ và cư trú mẫu để kiểm tra. |
 | [Prisma schema](../prisma/schema.prisma) | Ánh xạ các bảng để code TypeScript truy vấn qua Prisma Client. |
 
-Khi tạo một volume trống, Docker Compose chạy baseline → migration 002 → migration 003 → migration 004 → migration 005 → migration 006 → migration 007 → migration 008 → migration 009 → migration 010 → migration 011 → seed. Khi khởi động lại volume đã có dữ liệu, PostgreSQL dùng schema hiện có và bỏ qua các script khởi tạo. `npx prisma generate` tạo client TypeScript từ `prisma/schema.prisma`. Thay đổi cấu trúc PostgreSQL được áp bằng SQL. [Cấu hình Compose](../database/local-db/compose.yaml) · [Cấu hình Prisma](../prisma.config.ts)
+Khi tạo một volume trống, Docker Compose chạy baseline → migration 002–012 theo thứ tự → seed. Khi khởi động lại volume đã có dữ liệu, PostgreSQL dùng schema hiện có. `npm run prisma:generate` tạo client TypeScript từ `prisma/schema.prisma`. Thay đổi cấu trúc PostgreSQL được áp bằng SQL. [Cấu hình Compose](../database/local-db/compose.yaml) · [Cấu hình Prisma](../prisma.config.ts)
 
 Khi thêm một migration, cập nhật thứ tự khởi tạo trong Compose cho môi trường mới. Với volume đang dùng, sao lưu, xác nhận migration nào đã áp và chạy riêng migration còn thiếu trên từng môi trường. Kiểm tra cả trường hợp dựng mới và nâng schema từ dữ liệu đã có.
 
@@ -34,7 +35,8 @@ Khi thêm một migration, cập nhật thứ tự khởi tạo trong Compose ch
 | `resident`, `residency` | Hồ sơ cư dân và các lần cư trú tại căn hộ. |
 | `fee_type`, `fee_rate` | Loại phí và lịch sử đơn giá theo khoảng `[effective_from, effective_until)`. |
 | `utility_reading` | Chỉ số điện nước theo căn, loại và kỳ, kèm người ghi. `consumption` do PostgreSQL tính. |
-| `auth_session` | Mỗi lần đăng nhập là một phiên. Chỉ lưu SHA-256 của refresh token hiện tại và token liền trước, kèm mốc hết hạn và thu hồi. |
+| `auth_session` | Mỗi lần đăng nhập là một phiên. Lưu hash SHA-256 của refresh token hiện tại và token liền trước, kèm mốc hết hạn và thu hồi. |
+| `auth_session_used_refresh_token` | Lưu hash đã đổi và phiên đã cấp token để nhận diện việc dùng lại. Xóa phiên sẽ xóa lịch sử hash của phiên đó. |
 
 Một tài khoản chủ nhà có thể quản lý nhiều căn. Tại một thời điểm, mỗi căn có tối đa một lần gán chủ hiệu lực. Mỗi khoảng dùng quy ước `[effective_from, effective_until)`, nghĩa là có hiệu lực từ mốc bắt đầu cho tới trước mốc kết thúc. `effective_until = NULL` là khoảng chưa có ngày kết thúc. Database cho phép hai lần gán liền kề dùng cùng một mốc chuyển giao.
 
@@ -42,7 +44,7 @@ Khi gán hoặc chuyển chủ, backend khóa hàng `apartment` tương ứng tr
 
 `resident` là hồ sơ của một người. `residency` giữ từng khoảng `[move_in_date, move_out_date)`. Ngày ra là ngày đầu tiên người đó không còn ở căn, và `NULL` biểu thị chưa ghi nhận ngày ra. Một người có thể ra khỏi căn cũ và vào căn mới cùng ngày. `uq_residency_open` giới hạn một khoảng chưa kết thúc còn migration 004 dùng `EXCLUDE USING gist` để kiểm tra mọi cặp khoảng cho cùng `resident_id`. Khi chủ nhà đọc lịch sử, API chỉ hiện hồ sơ cư dân trên những dòng cư trú đang hiệu lực. [Transaction cư trú](../src/repositories/residency.repository.ts)
 
-Mỗi lần refresh thay `refresh_token_hash` bằng hash mới và chuyển hash cũ sang `previous_token_hash` trong cùng một transaction. Nếu ai đó gửi lại token khớp `previous_token_hash`, phiên bị thu hồi. Access token mang claim `sid`, và mỗi request kiểm tra phiên đó chưa bị thu hồi, chưa hết hạn và tài khoản còn `ACTIVE`. Khóa tài khoản sẽ thu hồi mọi phiên trong cùng transaction. [Truy vấn phiên](../src/repositories/session.repository.ts)
+Mỗi lần refresh thay `refresh_token_hash` và ghi hash cũ vào lịch sử trong cùng một transaction. Dùng lại token khớp lịch sử hoặc gửi hai yêu cầu đồng thời với cùng token đều thu hồi đúng phiên đã cấp token. Access token mang claim `sid`, và mỗi request kiểm tra phiên đó chưa bị thu hồi, chưa hết hạn và tài khoản còn `ACTIVE`. Khóa tài khoản sẽ thu hồi mọi phiên trong cùng transaction. [Truy vấn phiên](../src/repositories/session.repository.ts)
 
 ## Chỉ số và biểu phí
 
@@ -75,6 +77,6 @@ Thông báo dùng `announcement` với `audience`. Khi `audience = 'APARTMENTS'`
 ## Sử dụng volume local
 
 - `docker compose down` giữ volume. Lần sau `up` tiếp tục dùng dữ liệu đó.
-- Volume đã có dữ liệu cần áp riêng migration 004 sau khi sao lưu và kiểm tra schema. Nếu lịch sử đã có khoảng chồng nhau, migration thất bại và transaction hoàn tác. Đối chiếu các mốc xung đột trước khi chạy lại. [Cách nâng volume hiện có lên BE-08](../database/local-db/README.md#áp-migration-004-cho-volume-đang-dùng)
+- Với volume đã có dữ liệu, sao lưu, xác định mốc hiện tại và diễn tập các bước còn thiếu trên bản sao. Preflight 008 dừng khi có giao dịch `SUCCEEDED` từ trước migration để đối chiếu chứng từ và người xác nhận. [Runbook nâng database cũ](../database/local-db/README.md#nâng-database-cũ)
 - Đổi `BLUE_MOON_DB_PASSWORD` trong file `.env` của Compose chỉ đổi cấu hình khởi tạo và thông tin backend dùng để kết nối. Với volume đã tạo, cần giữ mật khẩu hiện tại đồng bộ hoặc chủ động đổi mật khẩu của role PostgreSQL.
 - Khi cần quay về dữ liệu seed gốc, tạo project Compose và volume riêng để thử. [Cách tạo môi trường kiểm tra](verification.md)
