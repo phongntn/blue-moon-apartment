@@ -3,6 +3,7 @@ import '../../core/api_client.dart';
 import '../accounts/accounts_view.dart';
 import '../apartments/apartments_view.dart';
 import '../auth/login_screen.dart';
+import '../utilities/utilities_view.dart';
 
 class AdminShell extends StatefulWidget {
   final ApiClient apiClient;
@@ -140,7 +141,9 @@ class _AdminShellState extends State<AdminShell> {
                 ? AccountsView(apiClient: widget.apiClient)
                 : _selectedIndex == 2
                     ? ApartmentsView(apiClient: widget.apiClient)
-                    : Padding(
+                    : _selectedIndex == 3
+                        ? UtilitiesView(apiClient: widget.apiClient)
+                        : Padding(
                     padding: const EdgeInsets.all(28),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,

@@ -412,4 +412,241 @@ void main() {
 
     expect(find.text('Nguyễn Minh'), findsNothing);
   });
+
+  testWidgets(
+      'Admin utilities tab validates field errors, records reading and updates fee rate',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    var recorded = false;
+    var rateUpdated = false;
+
+    final mockClient = MockClient((request) async {
+      final path = request.url.path;
+      if (path.endsWith('/auth/login')) {
+        return http.Response(
+          jsonEncode({
+            'data': {
+              'accessToken': 'acc-1',
+              'refreshToken': 'ref-1',
+              'user': {
+                'id': '1',
+                'username': 'admin',
+                'displayName': 'Quản trị viên',
+                'role': 'ADMIN',
+              },
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/apartments')) {
+        return http.Response(
+          jsonEncode({
+            'data': [
+              {
+                'id': '101',
+                'apartmentNumber': 'A101',
+                'floorNumber': 1,
+                'area': '72.00',
+              },
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/fee-types')) {
+        return http.Response(
+          jsonEncode({
+            'data': [
+              {
+                'id': '1',
+                'code': 'ELECTRICITY',
+                'name': 'Tiền điện',
+                'description': 'Tính theo kWh',
+                'status': 'ACTIVE',
+                'currentRate': {
+                  'id': '10',
+                  'unit': 'kWh',
+                  'unitPrice': rateUpdated ? '3800.0000' : '3500.0000',
+                  'effectiveFrom': rateUpdated ? '2027-01-01' : '2026-01-01',
+                  'effectiveUntil': null,
+                },
+                'rates': [
+                  {
+                    'id': '10',
+                    'unit': 'kWh',
+                    'unitPrice': rateUpdated ? '3800.0000' : '3500.0000',
+                    'effectiveFrom': rateUpdated ? '2027-01-01' : '2026-01-01',
+                    'effectiveUntil': null,
+                  },
+                ],
+              },
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/fee-types/1/rates') && request.method == 'POST') {
+        rateUpdated = true;
+        return http.Response(
+          jsonEncode({
+            'data': {
+              'id': '11',
+              'unit': 'kWh',
+              'unitPrice': '3800.0000',
+              'effectiveFrom': '2027-01-01',
+              'effectiveUntil': null,
+            },
+          }),
+          201,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/apartments/101/utility-readings') &&
+          request.method == 'GET') {
+        final list = recorded
+            ? [
+                {
+                  'id': '70',
+                  'apartmentId': '101',
+                  'utilityType': 'ELECTRICITY',
+                  'period': '2026-12',
+                  'unit': 'kWh',
+                  'previousReading': '1430.500',
+                  'currentReading': '1610.500',
+                  'consumption': '180.000',
+                  'note': null,
+                  'recordedBy': {'id': '1', 'displayName': 'Admin'},
+                  'recordedAt': '2026-12-08T10:00:00.000Z',
+                  'locked': false,
+                  'charge': {
+                    'feeRateId': '10',
+                    'unitPrice': '3500.0000',
+                    'amount': '630000',
+                  },
+                },
+              ]
+            : <dynamic>[];
+        return http.Response(
+          jsonEncode({'data': list}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/apartments/101/utility-readings') &&
+          request.method == 'POST') {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        if (body['currentReading'] == '100') {
+          return http.Response(
+            jsonEncode({
+              'error': {
+                'code': 'INVALID_INPUT',
+                'message': 'Utility reading details are invalid.',
+                'fields': [
+                  {
+                    'field': 'currentReading',
+                    'reason': 'BELOW_PREVIOUS_READING',
+                  },
+                ],
+              },
+            }),
+            400,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        recorded = true;
+        return http.Response(
+          jsonEncode({
+            'data': {
+              'id': '70',
+              'apartmentId': '101',
+              'utilityType': 'ELECTRICITY',
+              'period': '2026-12',
+              'unit': 'kWh',
+              'previousReading': '1430.500',
+              'currentReading': '1610.500',
+              'consumption': '180.000',
+              'note': null,
+              'recordedBy': {'id': '1', 'displayName': 'Admin'},
+              'recordedAt': '2026-12-08T10:00:00.000Z',
+              'locked': false,
+              'charge': {
+                'feeRateId': '10',
+                'unitPrice': '3500.0000',
+                'amount': '630000',
+              },
+            },
+          }),
+          201,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    final apiClient = ApiClient(
+      session: AuthSession(),
+      httpClient: mockClient,
+      baseUrl: 'http://127.0.0.1:3000/api/v1',
+    );
+
+    await tester.pumpWidget(BlueMoonApp(apiClient: apiClient));
+    await tester.enterText(find.byType(TextFormField).at(0), 'admin');
+    await tester.enterText(find.byType(TextFormField).at(1), 'secret123456');
+    await tester.tap(find.text('Đăng nhập'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Điện & Nước'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Ghi chỉ số kỳ'));
+    await tester.pumpAndSettle();
+
+    final fields = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(TextFormField),
+    );
+    await tester.enterText(fields.at(2), '100');
+    await tester.tap(find.text('Lưu chỉ số'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Chỉ số mới không được thấp hơn chỉ số cũ.'),
+      findsOneWidget,
+    );
+
+    await tester.enterText(fields.at(1), '1430.5');
+    await tester.enterText(fields.at(2), '1610.5');
+    await tester.tap(find.text('Lưu chỉ số'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('630000 đ'), findsOneWidget);
+
+    await tester.tap(find.text('Biểu phí dịch vụ'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Tiền điện (ELECTRICITY)'), findsOneWidget);
+    await tester.tap(find.text('Cập nhật đơn giá'));
+    await tester.pumpAndSettle();
+
+    final rateFields = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(TextFormField),
+    );
+    await tester.enterText(rateFields.at(0), '3800');
+    await tester.enterText(rateFields.at(1), '2027-01-01');
+    await tester.tap(find.text('Lưu đơn giá'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Đơn giá hiện hành: 3800.0000 đ / kWh (Áp dụng từ 2027-01-01)'),
+      findsOneWidget,
+    );
+  });
 }
