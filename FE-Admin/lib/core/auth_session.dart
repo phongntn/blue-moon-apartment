@@ -15,7 +15,8 @@ class AuthUser {
     return AuthUser(
       id: json['id'].toString(),
       username: json['username'] as String,
-      displayName: json['displayName'] as String,
+      displayName:
+          (json['displayName'] as String?) ?? (json['username'] as String),
       role: json['role'] as String,
     );
   }
@@ -23,17 +24,24 @@ class AuthUser {
 
 class AuthSession {
   String? accessToken;
+  String? refreshToken;
   AuthUser? user;
 
   bool get isLoggedIn => accessToken != null && user != null;
 
-  void save({required String token, required AuthUser currentUser}) {
+  void save({
+    required String token,
+    String? refresh,
+    required AuthUser currentUser,
+  }) {
     accessToken = token;
+    refreshToken = refresh;
     user = currentUser;
   }
 
   void clear() {
     accessToken = null;
+    refreshToken = null;
     user = null;
   }
 }

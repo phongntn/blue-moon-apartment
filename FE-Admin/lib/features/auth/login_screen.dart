@@ -41,7 +41,8 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
 
       if (user.role != 'ADMIN') {
-        widget.apiClient.session.clear();
+        await widget.apiClient.logout();
+        if (!mounted) return;
         setState(() {
           _errorMessage =
               'Tài khoản Cư dân vui lòng đăng nhập trên ứng dụng Mobile.';
