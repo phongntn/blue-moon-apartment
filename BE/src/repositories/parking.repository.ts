@@ -1,6 +1,6 @@
 import { prisma } from "../db.ts";
 import { Prisma } from "../generated/prisma/client.ts";
-import { ownedApartmentIds } from "./payment.repository.ts";
+import { ownedApartmentIds } from "./ownership.repository.ts";
 
 type Tx = Prisma.TransactionClient;
 

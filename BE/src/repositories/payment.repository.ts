@@ -1,6 +1,7 @@
 import { prisma } from "../db.ts";
 import { Prisma } from "../generated/prisma/client.ts";
 import type { ApartmentScope } from "./invoice.repository.ts";
+import { lockApartmentsForOwnership, ownedApartmentIds } from "./ownership.repository.ts";
 
 type Tx = Prisma.TransactionClient;
 
@@ -42,16 +43,12 @@ export function isActiveHold(payment: { status: string; expires_at: Date | null 
     return payment.status === "PENDING" && (payment.expires_at === null || payment.expires_at > now);
 }
 
-export async function ownedApartmentIds(db: Tx, accountId: bigint, now = new Date()) {
-    const rows = await db.ownership_assignment.findMany({
-        where: {
-            homeowner_account_id: accountId,
-            effective_from: { lte: now },
-            OR: [{ effective_until: null }, { effective_until: { gt: now } }],
-        },
-        select: { apartment_id: true },
-    });
-    return rows.map((row) => row.apartment_id);
+function canSeeAllocation(allowed: bigint[], apartmentId: bigint | null) {
+    return apartmentId !== null && allowed.includes(apartmentId);
+}
+
+function paymentApartmentIds(payment: PaymentRow) {
+    return payment.payment_allocation.flatMap(({ invoice }) => invoice.apartment_id === null ? [] : [invoice.apartment_id]);
 }
 
 /** Locks invoices in id order so concurrent payments wait for each other instead of deadlocking. */
@@ -106,24 +103,56 @@ function isUniqueConflict(error: unknown, target: string) {
         JSON.stringify(error.meta ?? {}).includes(target);
 }
 
+async function existingPayment(tx: Tx, input: CreateInput, payment: PaymentRow) {
+    const same = payment.initiated_by_account_id === input.initiatedBy &&
+        payment.payment_method === input.method &&
+        payment.payment_allocation.length === input.allocations.length &&
+        input.allocations.every(({ invoiceId, amount }) => payment.payment_allocation.some(
+            (stored) => stored.invoice_id === invoiceId && stored.allocated_amount.equals(amount),
+        ));
+    if (!same) return { kind: "reference-used" } as const;
+
+    let allowed = null;
+    if (input.scope.kind === "homeowner") {
+        const apartmentIds = paymentApartmentIds(payment);
+        await lockApartmentsForOwnership(tx, apartmentIds);
+        const owned = await ownedApartmentIds(tx, input.scope.accountId);
+        if (!apartmentIds.some((id) => owned.includes(id))) return { kind: "payment-not-found" } as const;
+        allowed = owned;
+    }
+    return { kind: "ok", payment, allowed } as const;
+}
+
 export async function createPayment(input: CreateInput) {
     const attempt = () => prisma.$transaction(async (tx) => {
-        const existing = await tx.payment.findUnique({
+        const findByReference = () => tx.payment.findUnique({
             where: { payment_reference: input.reference },
             select: paymentSelect,
         });
-        if (existing) return { kind: "exists", payment: existing } as const;
+        const existing = await findByReference();
+        if (existing) return existingPayment(tx, input, existing);
+
+        const ids = input.allocations.map((a) => a.invoiceId);
+        // Take apartment locks before invoice locks, as when issuing invoices.
+        if (input.scope.kind === "homeowner") {
+            const invoiceApartments = await tx.invoice.findMany({
+                where: { invoice_id: { in: ids }, apartment_id: { not: null } },
+                select: { apartment_id: true },
+            });
+            await lockApartmentsForOwnership(tx, invoiceApartments.flatMap(({ apartment_id }) => apartment_id === null ? [] : [apartment_id]));
+        }
+        await lockInvoices(tx, ids);
+        const concurrentPayment = await findByReference();
+        if (concurrentPayment) return existingPayment(tx, input, concurrentPayment);
 
         const now = new Date();
-        const ids = input.allocations.map((a) => a.invoiceId);
-        await lockInvoices(tx, ids);
         const balances = await invoiceBalances(tx, ids, now);
         const allowed = input.scope.kind === "homeowner" ? await ownedApartmentIds(tx, input.scope.accountId, now) : null;
 
         const problems: AllocationProblem[] = [];
         input.allocations.forEach((allocation, index) => {
             const invoice = balances.get(allocation.invoiceId);
-            if (!invoice || (allowed !== null && (invoice.apartment_id === null || !allowed.includes(invoice.apartment_id)))) {
+            if (!invoice || (allowed !== null && !canSeeAllocation(allowed, invoice.apartment_id))) {
                 problems.push({ index, reason: "INVOICE_NOT_FOUND" });
             } else if (invoice.document_status !== "ISSUED") {
                 problems.push({ index, reason: "INVOICE_NOT_PAYABLE" });
@@ -148,8 +177,8 @@ export async function createPayment(input: CreateInput) {
             },
             select: paymentSelect,
         });
-        return { kind: "created", payment } as const;
-    });
+        return { kind: "created", payment, allowed } as const;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 
     try {
         return await attempt();
@@ -235,9 +264,20 @@ export function closePayment(input: CloseInput) {
     return prisma.$transaction(async (tx) => {
         const payment = await lockPayment(tx, input.paymentId);
         if (!payment) return { kind: "payment-not-found" } as const;
-        if (input.onlyInitiator && payment.initiated_by_account_id !== input.actor) return { kind: "payment-not-found" } as const;
+        let allowed = null;
+        if (input.onlyInitiator) {
+            if (payment.initiated_by_account_id !== input.actor || payment.payment_allocation.length === 0) {
+                return { kind: "payment-not-found" } as const;
+            }
+            await lockApartmentsForOwnership(tx, paymentApartmentIds(payment));
+            const owned = await ownedApartmentIds(tx, input.actor);
+            if (!payment.payment_allocation.every(({ invoice }) => canSeeAllocation(owned, invoice.apartment_id))) {
+                return { kind: "payment-not-found" } as const;
+            }
+            allowed = owned;
+        }
 
-        if (payment.status === input.status) return { kind: "ok", payment } as const;
+        if (payment.status === input.status) return { kind: "ok", payment, allowed } as const;
         if (payment.status !== "PENDING") return { kind: "not-pending", status: payment.status } as const;
 
         const now = new Date();
@@ -252,8 +292,8 @@ export function closePayment(input: CloseInput) {
             },
             select: paymentSelect,
         });
-        return { kind: "ok", payment: updated } as const;
-    });
+        return { kind: "ok", payment: updated, allowed } as const;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }
 
 export function listPayments(scope: ApartmentScope, status: string | null) {
@@ -276,7 +316,7 @@ export function findPayment(scope: ApartmentScope, paymentId: bigint) {
         const row = await tx.payment.findUnique({ where: { payment_id: paymentId }, select: paymentSelect });
         if (!row) return null;
         const allowed = scope.kind === "homeowner" ? await ownedApartmentIds(tx, scope.accountId) : null;
-        if (allowed && !row.payment_allocation.some((a) => a.invoice.apartment_id !== null && allowed.includes(a.invoice.apartment_id))) {
+        if (allowed && !row.payment_allocation.some((a) => canSeeAllocation(allowed, a.invoice.apartment_id))) {
             return null;
         }
         return { row, allowed };

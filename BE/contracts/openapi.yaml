@@ -75,7 +75,9 @@ paths:
             description: >-
                 Đổi refresh token hiện tại lấy access token và refresh token mới.
                 Refresh token cũ hết hiệu lực ngay sau lần đổi thành công. Gửi lại
-                một refresh token đã đổi sẽ kết thúc cả phiên. Phiên hết hạn sau 7 ngày
+                một refresh token đã đổi sẽ kết thúc phiên đã cấp token đó. Hai yêu cầu
+                đồng thời dùng cùng token cho một `200` và một `401`; sau khi cả hai kết
+                thúc, cặp token từ phản hồi `200` cũng hết hiệu lực. Phiên hết hạn sau 7 ngày
                 không gia hạn và không kéo dài quá 30 ngày kể từ lúc đăng nhập.
             security: []
             requestBody:
@@ -116,7 +118,8 @@ paths:
             tags: [Auth]
             summary: Đăng xuất phiên hiện tại
             description: >-
-                Thu hồi phiên chứa refresh token. Access token của phiên đó cũng hết hiệu lực ngay.
+                Thu hồi đúng phiên đã cấp refresh token, kể cả khi yêu cầu gia hạn đồng thời
+                vừa đổi token. Access token của phiên đó cũng hết hiệu lực ngay.
                 Gửi token không còn hiệu lực vẫn trả 204.
             security: []
             requestBody:
@@ -1134,8 +1137,9 @@ paths:
             description: >-
                 ADMIN hoặc HOMEOWNER với hóa đơn ISSUED của căn đang sở hữu. Giao dịch ở trạng thái PENDING và giữ các khoản
                 trong 24 giờ: khoản giữ không làm giảm công nợ nhưng giảm số còn có thể thanh toán (`payableAmount`).
-                `reference` do client sinh một lần cho mỗi lần bấm trả; gửi lại cùng `reference` và cùng nội dung trả `200`
-                với giao dịch đã tạo.
+                `reference` do client sinh một lần cho mỗi lần bấm trả. Cùng người tạo gửi lại đúng `reference`
+                và nội dung trả `200` với cùng giao dịch và các khoản còn trong quyền xem hiện tại.
+                Hai yêu cầu giống nhau chạy đồng thời chỉ tạo một giao dịch.
             requestBody:
                 required: true
                 content:
@@ -1176,6 +1180,11 @@ paths:
                 "400": { $ref: "#/components/responses/FieldErrors" }
                 "401": { $ref: "#/components/responses/Unauthorized" }
                 "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: PAYMENT_NOT_FOUND. Người gửi lại đúng giao dịch nhưng không còn quyền xem khoản phân bổ nào.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
                 "409":
                     description: >-
                         ALLOCATION_REJECTED với `fields` như `allocations[1].amount` và lý do INVOICE_NOT_FOUND,
@@ -1217,6 +1226,8 @@ paths:
             operationId: getPayment
             tags: [Payments]
             summary: Chi tiết giao dịch
+            description: >-
+                HOMEOWNER chỉ thấy các khoản phân bổ cho căn đang sở hữu, kể cả khi giao dịch có trước lúc nhận căn.
             parameters:
                 - name: paymentId
                   in: path
@@ -1329,7 +1340,8 @@ paths:
             tags: [Payments]
             summary: Hủy giao dịch đang chờ
             description: >-
-                Người tạo giao dịch hoặc ADMIN. Chuyển PENDING sang CANCELLED và giải phóng khoản giữ. Gửi lại trả `200`.
+                ADMIN hoặc HOMEOWNER đã tạo giao dịch và vẫn sở hữu mọi căn có phân bổ trong giao dịch.
+                Chuyển PENDING sang CANCELLED và giải phóng khoản giữ. Gửi lại khi vẫn đủ quyền trả `200`.
             parameters:
                 - name: paymentId
                   in: path
@@ -1418,7 +1430,7 @@ paths:
             tags: [Feedback]
             summary: Danh sách phản ánh
             description: >-
-                ADMIN xem tất cả (hộp thư). HOMEOWNER chỉ xem phản ánh mình đã gửi.
+                ADMIN xem tất cả (hộp thư). HOMEOWNER xem phản ánh của căn đang sở hữu, kể cả lịch sử trước lúc nhận căn.
             parameters:
                 - name: status
                   in: query
@@ -1466,7 +1478,7 @@ paths:
                 "403": { $ref: "#/components/responses/OperationForbidden" }
                 "404":
                     description: >-
-                        REQUEST_NOT_FOUND, kể cả khi phản ánh thuộc người khác
+                        REQUEST_NOT_FOUND, kể cả khi phản ánh thuộc căn ngoài quyền hiện tại
                     content:
                         application/json:
                             schema: { $ref: "#/components/schemas/Error" }
@@ -1478,7 +1490,8 @@ paths:
             tags: [Feedback]
             summary: Đổi trạng thái phản ánh
             description: >-
-                ADMIN: NEW → IN_PROGRESS hoặc REJECTED; IN_PROGRESS → RESOLVED hoặc REJECTED. HOMEOWNER: NEW → CANCELLED với phản ánh của mình. Gửi lại đúng thay đổi vừa làm trả `200` và không ghi thêm lịch sử.
+                ADMIN có thể chuyển NEW sang IN_PROGRESS hoặc REJECTED và IN_PROGRESS sang RESOLVED hoặc REJECTED.
+                HOMEOWNER hiện tại của căn có thể chuyển NEW sang CANCELLED. Gửi lại đúng thay đổi vừa làm khi vẫn đủ quyền trả `200` và không ghi thêm lịch sử.
             parameters:
                 - name: requestId
                   in: path
@@ -1508,7 +1521,7 @@ paths:
                 "403": { $ref: "#/components/responses/OperationForbidden" }
                 "404":
                     description: >-
-                        REQUEST_NOT_FOUND, kể cả khi phản ánh thuộc người khác
+                        REQUEST_NOT_FOUND, kể cả khi phản ánh thuộc căn ngoài quyền hiện tại
                     content:
                         application/json:
                             schema: { $ref: "#/components/schemas/Error" }
@@ -2660,11 +2673,15 @@ components:
                 initiatedAt: { type: string, format: date-time }
                 expiresAt: { type: [string, "null"], format: date-time }
                 confirmedAt: { type: [string, "null"], format: date-time }
-                providerReference: { type: [string, "null"] }
-                failureReason: { type: [string, "null"] }
+                providerReference:
+                    type: [string, "null"]
+                    description: Trả null khi người xem chỉ có quyền với một phần giao dịch.
+                failureReason:
+                    type: [string, "null"]
+                    description: Trả null khi người xem chỉ có quyền với một phần giao dịch.
                 resolvedBy:
                     type: [object, "null"]
-                    description: Admin đã xác nhận hoặc từ chối. Chỉ trả cho ADMIN.
+                    description: Tài khoản đã xác nhận, từ chối hoặc hủy. Chỉ trả cho ADMIN.
                     properties:
                         id: { type: string }
                         displayName: { type: string }

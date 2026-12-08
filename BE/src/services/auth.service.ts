@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { SignJWT, jwtVerify } from "jose";
 import { findAccountForLogin } from "../repositories/account.repository.ts";
@@ -133,6 +133,7 @@ export function createAuthService(signingKey: Uint8Array) {
       .setSubject(user.id)
       .setIssuer(issuer)
       .setAudience(audience)
+      .setJti(randomUUID())
       .setIssuedAt()
       .setExpirationTime(`${tokenLifetimeSeconds}s`)
       .sign(signingKey);

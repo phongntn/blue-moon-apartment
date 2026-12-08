@@ -2,7 +2,7 @@
 
 Môi trường phát triển cho đăng nhập, quản lý tài khoản chủ nhà, căn hộ, chuyển chủ và cư trú. Compose sử dụng bản schema từ ERD ở `../blue_moon_postgresql.sql`.
 
-## Khởi động
+## Khởi động bằng Compose
 
 Từ thư mục `database/local-db`, khi Docker đang chạy:
 
@@ -11,7 +11,7 @@ docker compose up -d --wait
 docker compose exec db psql -U blue_moon -d blue_moon
 ```
 
-Lần đầu trên volume trống, PostgreSQL chạy schema gốc → migration 002 → migration 003 → migration 004 → migration 005 → migration 006 → migration 007 → migration 008 → migration 009 → migration 010 → migration 011 → `seed.sql`. Các lần khởi động sau dùng lại volume. PostgreSQL nghe trên `127.0.0.1:55432`. Nếu cổng đã được dùng, sao chép `.env.example` thành `.env` và sửa `BLUE_MOON_DB_PORT`.
+Lần đầu trên volume trống, PostgreSQL chạy baseline → migration 002–012 theo thứ tự → `seed.sql`. Các lần khởi động sau dùng lại schema và dữ liệu trong volume. `docker compose down` giữ volume. PostgreSQL nghe trên `127.0.0.1:55432`. Nếu cổng đã được dùng, sao chép `.env.example` thành `.env` và sửa `BLUE_MOON_DB_PORT`.
 
 Thêm `--profile app` trước `up` để chạy cả backend trong Docker. API mặc định nghe trên `127.0.0.1:3000` và kết nối PostgreSQL qua địa chỉ `db:5432` trong mạng Compose. Có thể đổi cổng API trên máy bằng `BLUE_MOON_API_PORT` trong `.env`.
 
@@ -21,7 +21,7 @@ Chuỗi kết nối mặc định cho backend chạy trên cùng máy:
 DATABASE_URL=postgresql://blue_moon:blue_moon_local@127.0.0.1:55432/blue_moon
 ```
 
-Tên database và schema đều là `blue_moon`. Dùng tên đầy đủ như `blue_moon.apartment` trong truy vấn SQL. Nếu sau này ORM yêu cầu cấu hình schema, đặt thành `blue_moon`. `blue_moon_local` là mật khẩu kết nối PostgreSQL của môi trường local.
+Database Compose mặc định và schema đều có tên `blue_moon`. Dùng tên đầy đủ như `blue_moon.apartment` trong truy vấn SQL. `blue_moon_local` là mật khẩu kết nối PostgreSQL của môi trường local.
 
 ## Dữ liệu mẫu
 
@@ -32,7 +32,7 @@ Tên database và schema đều là `blue_moon`. Dùng tên đầy đủ như `b
 | `lan` | `HOMEOWNER` | `ACTIVE` | Chưa có căn |
 | `locked` | `HOMEOWNER` | `LOCKED` | Chưa có căn |
 
-Mật khẩu tài khoản app trong seed là `BlueMoonLocal!2026`. A103 chưa được gán chủ. A101 có một bản ghi cư trú để kiểm tra rằng chuyển chủ giữ nguyên người đang ở. Seed chạy lại sẽ điền dữ liệu mẫu còn thiếu và giữ lịch sử gán chủ đã phát sinh.
+Mật khẩu tài khoản app trong seed là `BlueMoonLocal!2026`. A103 chưa được gán chủ. A101 có một bản ghi cư trú để kiểm tra rằng chuyển chủ giữ nguyên người đang ở. Chỉ dùng seed để thêm fixture local sau migration cuối.
 
 Sau khi vào `psql`, kiểm tra trạng thái ban đầu:
 
@@ -46,131 +46,108 @@ ORDER BY a.apartment_number;
 
 Kết quả gồm A101 và A102 có chủ `hung`, A103 có chủ `NULL`.
 
-## Quy tắc trong database
+## Database local trống
 
-Migration 002 cấm hai khoảng gán chủ của cùng một căn giao nhau, kể cả các lần gán đã kết thúc. Khoảng hiệu lực có dạng `[effective_from, effective_until)`, nên lần gán cũ có thể kết thúc đúng mốc lần gán mới bắt đầu. Backend sau này vẫn cần kiểm tra quyền Admin, trạng thái và vai trò tài khoản nhận, phát hiện yêu cầu dựa trên lần gán cũ và thực hiện thao tác chuyển chủ trong một transaction.
+Nếu dùng Windows, có thể dựng database local bằng Compose trong PowerShell theo phần đầu trang. Các khối lệnh Bash để chạy SQL trực tiếp và diễn tập nâng cấp bên dưới dùng được trong WSL với bộ công cụ dòng lệnh PostgreSQL.
 
-Migration 004 cấm các khoảng cư trú của cùng một người chồng nhau theo `[move_in_date, move_out_date)`. Hai lần cư trú được phép có ngày ra cũ trùng ngày vào mới. Ràng buộc dùng `btree_gist`, đã được cài bởi migration 002.
-
-Nếu đã có sẵn PostgreSQL 18, cậu có thể áp cùng bộ SQL vào một **database local trống dành riêng cho Blue Moon** bằng lệnh sau từ thư mục này. Thay `DATABASE_URL` bằng chuỗi kết nối của database đó.
+Dùng PostgreSQL 18, một database trống riêng và tài khoản được quyền tạo schema, đối tượng và extension `btree_gist`. Chạy Bash từ `BE/database/local-db`, đặt `BLUE_MOON_EMPTY_URL` trỏ đến database đó rồi kiểm tra đích kết nối.
 
 ```bash
-psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 \
-  -f ../blue_moon_postgresql.sql \
-  -f migrations/002_ownership_no_overlap.sql \
-  -f migrations/003_normalize_usernames.sql \
-  -f migrations/004_residency_no_overlap.sql \
-  -f seed.sql
+psql "${BLUE_MOON_EMPTY_URL:?}" -X -c '\conninfo'
 ```
-
-Dừng Compose và giữ dữ liệu bằng `docker compose down`. Muốn thử lại ca dữ liệu gốc thì dùng một database/volume local trống. Init script của Compose chạy khi volume trống, và seed chạy lại sẽ giữ các lần chuyển chủ đã có.
-
-## Áp migration 004 cho volume đang dùng
-
-Nếu volume đã có baseline và migration 002–003, chạy từ `BE/database/local-db` và dùng đúng tên project Compose của volume đó. Sao lưu database trước khi áp SQL.
 
 ```bash
-docker compose up -d --wait db
-be08_backup="$HOME/blue-moon-before-004-$(date +%Y%m%d-%H%M%S).dump"
-docker compose exec -T db pg_dump -U blue_moon -d blue_moon -Fc > "$be08_backup"
+(
+  set -euo pipefail
+  psql_target=(psql "${BLUE_MOON_EMPTY_URL:?}" -X -v ON_ERROR_STOP=1)
+  "${psql_target[@]}" -f ../blue_moon_postgresql.sql
+  for file in migrations/0{02..12}_*.sql; do
+    "${psql_target[@]}" -f "$file"
+  done
+)
 ```
 
-Kiểm tra `pg_dump` thành công và giữ file sao lưu. Chạy câu lệnh dưới để xem ràng buộc 004 đã có trên đúng database chưa.
+Nếu cần fixture, chạy seed một lần sau khi toàn bộ lệnh trên hoàn tất. Seed cần quyền tạo extension `pgcrypto`.
 
 ```bash
-docker compose exec -T db psql -U blue_moon -d blue_moon -X -c \
-  "SELECT conname FROM pg_constraint WHERE conrelid = 'blue_moon.residency'::regclass AND conname = 'ex_residency_resident_period';"
+psql "${BLUE_MOON_EMPTY_URL:?}" -X -v ON_ERROR_STOP=1 -f seed.sql
 ```
 
-Nếu kết quả là `0 rows`, áp migration một lần rồi gọi lại câu kiểm tra. Giữ volume hiện tại trong suốt quá trình.
+## Nâng database cũ
+
+### Sao lưu và phục hồi thử
+
+Chuẩn bị database PostgreSQL 18 trống dành cho diễn tập. Đặt `BLUE_MOON_SOURCE_URL` cho nguồn sao lưu và `BLUE_MOON_UPGRADE_URL` cho bản sao thử. Với Compose local, URL từ host dùng cổng loopback của project chứa volume tương ứng. Kiểm tra đích của cả hai URL và tạm dừng backend cùng các tiến trình ghi trong thời gian lấy mốc đối chiếu và sao lưu. Các lệnh áp SQL bên dưới chạy trên bản sao thử riêng.
 
 ```bash
-docker compose exec -T db psql -U blue_moon -d blue_moon -X -v ON_ERROR_STOP=1 \
-  < migrations/004_residency_no_overlap.sql
+(
+  set -euo pipefail
+  psql "${BLUE_MOON_SOURCE_URL:?}" -X -c '\conninfo'
+  psql "${BLUE_MOON_UPGRADE_URL:?}" -X -c '\conninfo'
+  backup=$(mktemp "${TMPDIR:-/tmp}/blue-moon-before-upgrade.XXXXXX.dump")
+  printf 'Backup %s\n' "$backup"
+  pg_dump --dbname="$BLUE_MOON_SOURCE_URL" --format=custom --file="$backup"
+  pg_restore --list "$backup" >/dev/null
+  pg_restore --dbname="$BLUE_MOON_UPGRADE_URL" --exit-on-error --no-owner --no-privileges "$backup"
+)
 ```
 
-Nếu dữ liệu lịch sử đã có khoảng chồng nhau, PostgreSQL báo lỗi và hoàn tác migration. Giữ file sao lưu, đối chiếu các bản ghi và sửa mốc theo dữ liệu nghiệp vụ rồi chạy lại. Sau khi ràng buộc xuất hiện, khởi động lại backend với `docker compose --profile app up --build -d --wait`.
+Ghi lại đường dẫn archive. Giữ backup ở nơi được phép lưu dữ liệu. Đối chiếu số bản ghi và các khóa, liên kết, mốc thời gian, tiền hóa đơn và phân bổ trên bản sao với dữ liệu nguồn tại mốc sao lưu.
 
-## Áp migration 005 cho volume đang dùng
+### Xác định mốc schema đã áp
 
-Nếu volume đã có migration 004, sao lưu như mục trên rồi kiểm tra bảng phiên đã có chưa.
+Đối chiếu lịch sử vận hành với schema thực tế. Xem schema của bản sao bằng `pg_dump --dbname="$BLUE_MOON_UPGRADE_URL" --schema-only --schema=blue_moon`. Bảng dưới chỉ các dấu mốc cần xem. So với SQL tương ứng để xác nhận toàn bộ migration khi có khác biệt hoặc thiếu lịch sử. Nếu thấy một migration áp dở hoặc có khoảng trống giữa các mốc, dừng và đối chiếu trước khi chọn mốc bắt đầu.
+
+| Mốc | Đối tượng hoặc định nghĩa cần thấy |
+| --- | --- |
+| 001 (baseline) | Schema `blue_moon` và các bảng gốc như `apartment`, `user_account`, `payment` |
+| 002 | `ownership_assignment.ex_ownership_apartment_period` và extension `btree_gist` |
+| 003 | `user_account_username_normalized_check` và unique constraint `user_account_username_key` |
+| 004 | `residency.ex_residency_resident_period` |
+| 005 | Bảng `auth_session` và index `ix_auth_session_account_active` |
+| 006 | `fee_rate_month_boundaries_check` và `ex_fee_rate_period` |
+| 007 | Cột generated `invoice_item.line_amount` dùng `round(quantity * unit_price, 0)` |
+| 008 | `payment.resolved_by_account_id`, FK và `payment_confirmation_evidence_check` |
+| 009 | `service_request_closed_check`, `request_history_action_check`, `announcement_apartment`, `announcement_read` và các cột mới của `announcement` |
+| 010 | Constraint trạng thái/loại thiết bị và trigger `facility_status_history_apply` |
+| 011 | Các cột loại xe/phí lượt, `uq_registration_active_vehicle` và `uq_pass_registration_month` |
+| 012 | Bảng `auth_session_used_refresh_token` lưu các hash refresh token đã đổi |
+
+### Áp các migration còn thiếu
+
+Đặt `BLUE_MOON_LAST_MIGRATION` theo mốc liên tục đã xác minh (ví dụ `007`, hoặc `001` nếu mới có baseline). Giữ bản sao tách khỏi các tiến trình ghi trong suốt lượt nâng. Mỗi migration tự mở và đóng transaction. Khi một bước báo lỗi, `ON_ERROR_STOP` và Bash thoát tại bước đó. Các migration trước đó đã commit vẫn hiện diện.
 
 ```bash
-docker compose exec -T db psql -U blue_moon -d blue_moon -X -c   "SELECT to_regclass('blue_moon.auth_session');"
+(
+  set -euo pipefail
+  psql_target=(psql "${BLUE_MOON_UPGRADE_URL:?}" -X -v ON_ERROR_STOP=1)
+  [[ "${BLUE_MOON_LAST_MIGRATION:?}" =~ ^(00[1-9]|01[012])$ ]]
+  for file in migrations/0{02..12}_*.sql; do
+    name=${file##*/}
+    number=${name%%_*}
+    (( 10#$number > 10#$BLUE_MOON_LAST_MIGRATION )) || continue
+    if [[ "$number" == 008 ]]; then
+      "${psql_target[@]}" -f preflight-008.sql
+    fi
+    "${psql_target[@]}" -f "$file"
+  done
+)
 ```
 
-Nếu kết quả rỗng, áp migration một lần rồi khởi động lại backend. Sau khi nâng cấp, mọi access token cũ không có claim `sid` sẽ bị từ chối, nên người dùng cần đăng nhập lại.
+#### Điều kiện dừng trước 008
 
-```bash
-docker compose exec -T db psql -U blue_moon -d blue_moon -X -v ON_ERROR_STOP=1   < migrations/005_auth_session.sql
-docker compose --profile app up --build -d --wait
-```
+[Preflight 008](preflight-008.sql) chỉ đọc. Chạy riêng bằng `psql "${BLUE_MOON_UPGRADE_URL:?}" -X -v ON_ERROR_STOP=1 -f preflight-008.sql` trên bản sao đã qua 007. Kết quả liệt kê ID, phương thức, mốc ghi xác nhận và việc mã chứng từ có được điền hay chưa. Preflight trả mã lỗi nếu có bất kỳ giao dịch `SUCCEEDED` cũ nào. [Migration 008](migrations/008_payment_confirmation.sql) thêm cột người xác nhận và ràng buộc trong cùng bước, nên mọi giao dịch thành công có sẵn đều thiếu người xác nhận trong schema cũ, kể cả khi có mã chứng từ.
 
-## Áp migration 006 và biểu phí mẫu cho volume đang dùng
+Giữ bản sao và archive ở bước dừng. Với từng giao dịch, đối chiếu số tiền, phương thức, mã chứng từ và bằng chứng xác định tài khoản đã xác nhận tại thời điểm đó. Khi bất kỳ giao dịch nào thiếu chứng từ hoặc chưa xác minh được người xác nhận, giữ mốc 007 và chuyển hồ sơ cho chủ dữ liệu xử lý. Khi đủ chứng cứ cho mọi dòng, đưa quy trình nâng riêng ra review trên bản sao. Trong một transaction, quy trình đó thêm cột/FK, điền thông tin đã đối chiếu, áp ràng buộc tương đương 008 và kiểm tra lại số dòng, ID, lịch sử, số tiền và phân bổ. Ghi bằng chứng và mốc tương đương `008` đã áp để tiếp tục từ `009`. Giữ SQL 008 đã phát hành cho các lượt dựng mới và các database đủ điều kiện áp nguyên bản.
 
-Nếu volume đã có migration 005, sao lưu rồi kiểm tra ràng buộc đơn giá đã có chưa.
+#### Migration 012 và phiên đăng nhập
 
-```bash
-docker compose exec -T db psql -U blue_moon -d blue_moon -X -c \
-  "SELECT conname FROM pg_constraint WHERE conname = 'ex_fee_rate_period';"
-```
+Mốc diễn tập F2 là `011`. Áp `012` của F3 trước khi khởi động bản backend này. Giữ backend cũ dừng trong lúc áp migration và cho đến lúc chạy backend mới để mọi lần refresh sau mốc chuyển đều ghi hash đã dùng. Migration sao chép hash liền trước mà mỗi phiên còn lưu. Các hash cũ hơn đã bị ghi đè trước mốc này không thể phục hồi.
 
-Nếu kết quả là `0 rows`, áp migration rồi chạy lại seed để thêm loại phí điện, nước và đơn giá mẫu. Seed bỏ qua dữ liệu đã có. Migration thất bại nếu bảng `fee_rate` đã có mốc không phải ngày 1 hoặc các khoảng chồng nhau.
+### Xác minh và khôi phục
 
-```bash
-docker compose exec -T db psql -U blue_moon -d blue_moon -X -v ON_ERROR_STOP=1 \
-  < migrations/006_fee_rate_periods.sql
-docker compose exec -T db psql -U blue_moon -d blue_moon -X -v ON_ERROR_STOP=1 < seed.sql
-docker compose --profile app up --build -d --wait
-```
-
-## Áp migration 007 cho volume đang dùng
-
-Migration 007 cần PostgreSQL 17 trở lên và đổi cách làm tròn thành tiền của các dòng hóa đơn đã có. Sau khi sao lưu, áp migration rồi chạy lại seed để thêm phí quản lý mẫu.
-
-```bash
-docker compose exec -T db psql -U blue_moon -d blue_moon -X -v ON_ERROR_STOP=1 \
-  < migrations/007_invoice_whole_vnd.sql
-docker compose exec -T db psql -U blue_moon -d blue_moon -X -v ON_ERROR_STOP=1 < seed.sql
-docker compose --profile app up --build -d --wait
-```
-
-## Áp migration 008 cho volume đang dùng
-
-Sau khi sao lưu, áp migration rồi khởi động lại backend. Migration thất bại nếu đã có giao dịch `SUCCEEDED` thiếu `provider_reference`.
-
-```bash
-docker compose exec -T db psql -U blue_moon -d blue_moon -X -v ON_ERROR_STOP=1 \
-  < migrations/008_payment_confirmation.sql
-docker compose --profile app up --build -d --wait
-```
-
-## Áp migration 009 cho volume đang dùng
-
-Migration thất bại nếu có phản ánh đã đóng mà thiếu `closed_at`, hoặc dòng lịch sử có `action_type` khác `SUBMITTED`, `STATUS_CHANGED`, `REPLIED`. Danh mục phản ánh nằm trong `seed.sql`; với volume cũ, chạy riêng câu `INSERT INTO request_category` trong file đó.
-
-```bash
-docker compose exec -T db psql -U blue_moon -d blue_moon -X -v ON_ERROR_STOP=1   < migrations/009_feedback_announcements.sql
-docker compose --profile app up --build -d --wait
-```
-
-## Áp migration 010 cho volume đang dùng
-
-Migration thất bại nếu đã có thiết bị mang trạng thái hoặc loại ngoài danh sách. Vai trò `TECHNICIAN`, tài khoản `kythuat` và thiết bị mẫu nằm trong `seed.sql`; chạy lại seed sau migration để thêm chúng.
-
-```bash
-docker compose exec -T db psql -U blue_moon -d blue_moon -X -v ON_ERROR_STOP=1 \
-  < migrations/010_facility_status.sql
-docker compose exec -T db psql -U blue_moon -d blue_moon -X -v ON_ERROR_STOP=1 < seed.sql
-docker compose --profile app up --build -d --wait
-```
-
-## Áp migration 011 cho volume đang dùng
-
-Migration thất bại nếu đã có xe khác loại `CAR`, `MOTORBIKE`, hoặc một xe có nhiều đăng ký đang chờ hay đã duyệt. Vai trò `GUARD`, tài khoản `baove`, loại vé, khu và ô đỗ mẫu nằm trong `seed.sql`.
-
-```bash
-docker compose exec -T db psql -U blue_moon -d blue_moon -X -v ON_ERROR_STOP=1   < migrations/011_parking.sql
-docker compose exec -T db psql -U blue_moon -d blue_moon -X -v ON_ERROR_STOP=1 < seed.sql
-docker compose --profile app up --build -d --wait
-```
+- Đối chiếu tài khoản, các lần gán chủ, cư trú, hóa đơn, giao dịch và phân bổ đã có. Kiểm tra cột `line_amount` sau 007 làm tròn đến đồng và đối chiếu thay đổi tổng hóa đơn với phân bổ đã ghi nhận nếu có dòng lẻ.
+- Xác nhận ràng buộc chứng từ (008), trạng thái đóng và dòng lịch sử phản ánh (009), trigger thiết bị (010), cùng ràng buộc xe, đăng ký đang hiệu lực và vé tháng (011).
+- Xác nhận mỗi hash liền trước còn lưu ở mốc `011` có một dòng tương ứng trong bảng lịch sử của `012` ngay sau migration.
+- Nếu cần fixture riêng cho thử nghiệm sau migration cuối, chạy `psql "${BLUE_MOON_UPGRADE_URL:?}" -X -v ON_ERROR_STOP=1 -f seed.sql` một lần. Khởi động backend với URL của bản sao, gọi `GET /health` và thử đọc dữ liệu có sẵn. Sau 005, access token phát hành trước khi có claim `sid` cần được thay bằng phiên đăng nhập mới.
+- Khi migration thất bại, giữ backup và bản sao dừng để đối chiếu dữ liệu với thông báo PostgreSQL. Nếu cần quay về mốc sao lưu, phục hồi archive sang một database trống khác bằng `pg_restore --exit-on-error --no-owner --no-privileges` và kiểm tra lại dữ liệu trước khi trỏ backend vào đó.

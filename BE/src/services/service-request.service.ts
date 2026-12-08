@@ -123,7 +123,6 @@ export async function getRequest(user: UserProfile, rawId: unknown) {
     const requestId = parseId(rawId);
     if (requestId === null) return { kind: "request-not-found" } as const;
 
-    // Another homeowner's request looks the same as one that does not exist.
     const row = await findRequest(scope, requestId);
     return row ? { kind: "ok", data: requestDetail(row) } as const : { kind: "request-not-found" } as const;
 }
