@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -12,32 +13,49 @@ class ApiException implements Exception {
 }
 
 class ApiClient {
-  static const String baseUrl = 'http://127.0.0.1:3000/api/v1';
+  static String get defaultBaseUrl {
+    const envUrl = String.fromEnvironment('API_BASE_URL');
+    if (envUrl.isNotEmpty) return envUrl;
+    return 'http://127.0.0.1:3000/api/v1';
+  }
+
+  final String baseUrl;
   final AuthSession session;
+  final http.Client _http;
   VoidCallback? onUnauthorized;
 
-  ApiClient({required this.session, this.onUnauthorized});
+  Future<bool>? _refreshInFlight;
+
+  ApiClient({
+    required this.session,
+    this.onUnauthorized,
+    String? baseUrl,
+    http.Client? httpClient,
+  })  : baseUrl = baseUrl ?? defaultBaseUrl,
+        _http = httpClient ?? http.Client();
 
   Future<AuthUser> login({
     required String username,
     required String password,
   }) async {
-    final uri = Uri.parse('$baseUrl/auth/login');
-    final res = await http.post(
-      uri,
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({
-        'username': username.trim(),
-        'password': password,
-      }),
-    );
+    final res = await _http
+        .post(
+          Uri.parse('$baseUrl/auth/login'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'username': username.trim(),
+            'password': password,
+          }),
+        )
+        .timeout(const Duration(seconds: 15));
 
-    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    final body = _decodeBody(res.body);
     if (res.statusCode == 200) {
       final data = body['data'] as Map<String, dynamic>;
       final token = data['accessToken'] as String;
+      final refresh = data['refreshToken'] as String?;
       final user = AuthUser.fromJson(data['user'] as Map<String, dynamic>);
-      session.save(token: token, currentUser: user);
+      session.save(token: token, refresh: refresh, currentUser: user);
       return user;
     }
 
@@ -49,38 +67,144 @@ class ApiClient {
       );
     }
 
-    final err = body['error'] as Map<String, dynamic>?;
-    throw ApiException(
-      res.statusCode,
-      err?['code'] ?? 'UNKNOWN_ERROR',
-      err?['message'] ?? 'Đã có lỗi xảy ra. Vui lòng thử lại.',
+    throw _toApiException(res.statusCode, body);
+  }
+
+  Future<void> logout() async {
+    final refresh = session.refreshToken;
+    try {
+      if (refresh != null && refresh.isNotEmpty) {
+        await _http
+            .post(
+              Uri.parse('$baseUrl/auth/logout'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({'refreshToken': refresh}),
+            )
+            .timeout(const Duration(seconds: 8));
+      }
+    } catch (_) {
+      // Theo BE-10: luôn xóa phiên ở client kể cả khi mạng lỗi.
+    } finally {
+      session.clear();
+    }
+  }
+
+  Future<Map<String, dynamic>> get(String path) {
+    return _authorizedRequest(
+      (headers) => _http.get(Uri.parse('$baseUrl$path'), headers: headers),
     );
   }
 
-  Future<Map<String, dynamic>> get(String path) async {
-    final res = await http.get(
-      Uri.parse('$baseUrl$path'),
-      headers: {
-        'Content-Type': 'application/json',
-        if (session.accessToken != null)
-          'Authorization': 'Bearer ${session.accessToken}',
-      },
+  Future<Map<String, dynamic>> post(
+    String path, {
+    required Map<String, dynamic> body,
+  }) {
+    return _authorizedRequest(
+      (headers) => _http.post(
+        Uri.parse('$baseUrl$path'),
+        headers: headers,
+        body: jsonEncode(body),
+      ),
     );
+  }
+
+  Future<Map<String, dynamic>> patch(
+    String path, {
+    required Map<String, dynamic> body,
+  }) {
+    return _authorizedRequest(
+      (headers) => _http.patch(
+        Uri.parse('$baseUrl$path'),
+        headers: headers,
+        body: jsonEncode(body),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> _authorizedRequest(
+    Future<http.Response> Function(Map<String, String> headers) send, {
+    bool isRetry = false,
+  }) async {
+    final headers = <String, String>{
+      'Content-Type': 'application/json',
+      if (session.accessToken != null)
+        'Authorization': 'Bearer ${session.accessToken}',
+    };
+
+    final res = await send(headers).timeout(const Duration(seconds: 15));
 
     if (res.statusCode == 401) {
+      if (!isRetry && await _refreshTokens()) {
+        return _authorizedRequest(send, isRetry: true);
+      }
       session.clear();
       onUnauthorized?.call();
       throw ApiException(401, 'UNAUTHORIZED', 'Phiên đăng nhập đã hết hạn.');
     }
 
-    final body = jsonDecode(res.body) as Map<String, dynamic>;
-    if (res.statusCode >= 200 && res.statusCode < 300) return body;
+    final decoded = _decodeBody(res.body);
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      return decoded;
+    }
 
+    throw _toApiException(res.statusCode, decoded);
+  }
+
+  Future<bool> _refreshTokens() async {
+    final existing = _refreshInFlight;
+    if (existing != null) return existing;
+
+    final future = _performRefresh();
+    _refreshInFlight = future;
+    try {
+      return await future;
+    } finally {
+      _refreshInFlight = null;
+    }
+  }
+
+  Future<bool> _performRefresh() async {
+    final refresh = session.refreshToken;
+    if (refresh == null || refresh.isEmpty) return false;
+
+    final res = await _http
+        .post(
+          Uri.parse('$baseUrl/auth/refresh'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'refreshToken': refresh}),
+        )
+        .timeout(const Duration(seconds: 10));
+
+    if (res.statusCode == 200) {
+      final body = _decodeBody(res.body);
+      final data = body['data'] as Map<String, dynamic>;
+      final user = AuthUser.fromJson(data['user'] as Map<String, dynamic>);
+      session.save(
+        token: data['accessToken'] as String,
+        refresh: data['refreshToken'] as String?,
+        currentUser: user,
+      );
+      return true;
+    }
+
+    if (res.statusCode == 401) {
+      return false;
+    }
+
+    throw ApiException(res.statusCode, 'REFRESH_ERROR', 'Lỗi làm mới phiên.');
+  }
+
+  Map<String, dynamic> _decodeBody(String raw) {
+    if (raw.trim().isEmpty) return <String, dynamic>{};
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  ApiException _toApiException(int statusCode, Map<String, dynamic> body) {
     final err = body['error'] as Map<String, dynamic>?;
-    throw ApiException(
-      res.statusCode,
-      err?['code'] ?? 'ERROR',
-      err?['message'] ?? 'Lỗi kết nối máy chủ.',
+    return ApiException(
+      statusCode,
+      (err?['code'] as String?) ?? 'ERROR',
+      (err?['message'] as String?) ?? 'Lỗi kết nối máy chủ.',
     );
   }
 }

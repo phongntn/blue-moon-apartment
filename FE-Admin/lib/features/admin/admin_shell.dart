@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../../core/api_client.dart';
+import '../apartments/apartments_view.dart';
 import '../auth/login_screen.dart';
 
 class AdminShell extends StatefulWidget {
@@ -23,8 +24,9 @@ class _AdminShellState extends State<AdminShell> {
     'Theo dõi Công nợ',
   ];
 
-  void _handleLogout() {
-    widget.apiClient.session.clear();
+  Future<void> _handleLogout() async {
+    await widget.apiClient.logout();
+    if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(
         builder: (_) => LoginScreen(apiClient: widget.apiClient),
@@ -41,11 +43,13 @@ class _AdminShellState extends State<AdminShell> {
       body: Row(
         children: [
           // Sidebar trái (250px)
-          Container(
-            width: 250,
+          Material(
             color: const Color(0xFFF0F2F7),
-            padding: const EdgeInsets.all(16),
-            child: Column(
+            child: SizedBox(
+              width: 250,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const Text(
@@ -126,29 +130,33 @@ class _AdminShellState extends State<AdminShell> {
               ],
             ),
           ),
+            ),
+          ),
 
           // Workspace chính bên phải
           Expanded(
-            child: Padding(
-              padding: const EdgeInsets.all(28),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _menuItems[_selectedIndex],
-                    style: const TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
+            child: _selectedIndex == 2
+                ? ApartmentsView(apiClient: widget.apiClient)
+                : Padding(
+                    padding: const EdgeInsets.all(28),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _menuItems[_selectedIndex],
+                          style: const TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Phân hệ này sẽ được tích hợp trong bước tiếp theo.',
+                          style: TextStyle(color: Color(0xFF64748B)),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Khung làm việc Wave 1 — sẵn sàng tích hợp danh sách & chi tiết căn hộ.',
-                    style: TextStyle(color: Color(0xFF64748B)),
-                  ),
-                ],
-              ),
-            ),
           ),
         ],
       ),
