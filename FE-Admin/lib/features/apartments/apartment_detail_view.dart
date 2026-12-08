@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/api_client.dart';
 import 'apartment_models.dart';
 import 'ownership_modal.dart';
+import 'residency_modals.dart';
 
 class ApartmentDetailView extends StatefulWidget {
   final ApiClient apiClient;
@@ -98,6 +99,47 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
     } else if (result == OwnershipModalResult.reloadRequired) {
       _loadData();
     }
+  }
+
+  Future<void> _openCreateResidencyModal() async {
+    final detail = _detail;
+    if (detail == null) return;
+    final created = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => CreateResidencyModal(
+        apiClient: widget.apiClient,
+        apartmentId: widget.apartmentId,
+        apartmentNumber: detail.apartmentNumber,
+      ),
+    );
+    if (created == true && mounted) _loadData();
+  }
+
+  Future<void> _openEditResidentModal(Resident resident) async {
+    final updated = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => EditResidentModal(
+        apiClient: widget.apiClient,
+        apartmentId: widget.apartmentId,
+        resident: resident,
+      ),
+    );
+    if (updated == true && mounted) _loadData();
+  }
+
+  Future<void> _openMoveOutModal(ResidencyItem residency) async {
+    final ended = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => MoveOutModal(
+        apiClient: widget.apiClient,
+        apartmentId: widget.apartmentId,
+        residency: residency,
+      ),
+    );
+    if (ended == true && mounted) _loadData();
   }
 
   @override
@@ -280,8 +322,11 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 10,
           children: [
             const Text(
               'Hồ sơ Cư trú tại căn (BE-08)',
@@ -291,16 +336,31 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
                 color: Color(0xFF1E293B),
               ),
             ),
-            SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(value: false, label: Text('Đang ở')),
-                ButtonSegment(value: true, label: Text('Tất cả lịch sử')),
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 8,
+              children: [
+                SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment(value: false, label: Text('Đang ở')),
+                    ButtonSegment(value: true, label: Text('Tất cả lịch sử')),
+                  ],
+                  selected: {_showHistory},
+                  onSelectionChanged: (val) {
+                    setState(() => _showHistory = val.first);
+                    _loadData();
+                  },
+                ),
+                FilledButton.icon(
+                  onPressed: _openCreateResidencyModal,
+                  icon: const Icon(Icons.person_add, size: 16),
+                  label: const Text('Ghi nhận vào ở'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF263852),
+                  ),
+                ),
               ],
-              selected: {_showHistory},
-              onSelectionChanged: (val) {
-                setState(() => _showHistory = val.first);
-                _loadData();
-              },
             ),
           ],
         ),
@@ -354,6 +414,11 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
                             child: Text('Ngày vào / ra',
                                 style: TextStyle(fontWeight: FontWeight.w600)),
                           ),
+                          Expanded(
+                            flex: 2,
+                            child: Text('Thao tác',
+                                style: TextStyle(fontWeight: FontWeight.w600)),
+                          ),
                         ],
                       ),
                     ),
@@ -361,7 +426,7 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
                       (item) => Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 16,
-                          vertical: 12,
+                          vertical: 10,
                         ),
                         decoration: const BoxDecoration(
                           border: Border(
@@ -389,6 +454,37 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
                                     ? '${item.moveInDate} · Đang ở'
                                     : '${item.moveInDate} → ${item.moveOutDate}',
                               ),
+                            ),
+                            Expanded(
+                              flex: 2,
+                              child: item.isCurrent && item.resident != null
+                                  ? Wrap(
+                                      spacing: 4,
+                                      children: [
+                                        TextButton(
+                                          onPressed: () =>
+                                              _openEditResidentModal(
+                                                  item.resident!),
+                                          child: const Text('Sửa'),
+                                        ),
+                                        TextButton(
+                                          onPressed: () =>
+                                              _openMoveOutModal(item),
+                                          style: TextButton.styleFrom(
+                                            foregroundColor:
+                                                const Color(0xFFDC2626),
+                                          ),
+                                          child: const Text('Ra ở'),
+                                        ),
+                                      ],
+                                    )
+                                  : const Text(
+                                      'Đã kết thúc',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: Color(0xFF94A3B8),
+                                      ),
+                                    ),
                             ),
                           ],
                         ),
