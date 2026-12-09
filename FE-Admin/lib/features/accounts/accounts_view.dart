@@ -1,0 +1,695 @@
+import 'dart:convert';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import '../../core/api_client.dart';
+
+class HomeownerAccountRecord {
+  final String id;
+  final String username;
+  final String displayName;
+  final String role;
+  final String status;
+
+  HomeownerAccountRecord({
+    required this.id,
+    required this.username,
+    required this.displayName,
+    required this.role,
+    required this.status,
+  });
+
+  factory HomeownerAccountRecord.fromJson(Map<String, dynamic> json) {
+    return HomeownerAccountRecord(
+      id: json['id'].toString(),
+      username: json['username'] as String,
+      displayName: json['displayName'] as String,
+      role: json['role'] as String,
+      status: json['status'] as String,
+    );
+  }
+}
+
+class AccountsView extends StatefulWidget {
+  final ApiClient apiClient;
+  const AccountsView({super.key, required this.apiClient});
+
+  @override
+  State<AccountsView> createState() => _AccountsViewState();
+}
+
+class _AccountsViewState extends State<AccountsView> {
+  final _createFormKey = GlobalKey<FormState>();
+  final _usernameCtrl = TextEditingController();
+  final _displayNameCtrl = TextEditingController();
+  final _emailCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
+  final _passwordCtrl = TextEditingController();
+
+  final _lockFormKey = GlobalKey<FormState>();
+  final _lockIdCtrl = TextEditingController();
+
+  bool _obscurePassword = true;
+  bool _creating = false;
+  String? _createError;
+  HomeownerAccountRecord? _lastCreated;
+
+  bool _locking = false;
+  String? _lockError;
+  String? _lockSuccess;
+
+  final List<HomeownerAccountRecord> _sessionAccounts = [];
+
+  @override
+  void dispose() {
+    _usernameCtrl.dispose();
+    _displayNameCtrl.dispose();
+    _emailCtrl.dispose();
+    _phoneCtrl.dispose();
+    _passwordCtrl.dispose();
+    _lockIdCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _createAccount() async {
+    if (!_createFormKey.currentState!.validate()) return;
+    setState(() {
+      _creating = true;
+      _createError = null;
+      _lastCreated = null;
+    });
+
+    final phone = _phoneCtrl.text.trim();
+    final body = <String, dynamic>{
+      'username': _usernameCtrl.text.trim(),
+      'displayName': _displayNameCtrl.text.trim(),
+      'email': _emailCtrl.text.trim(),
+      'password': _passwordCtrl.text,
+      if (phone.isNotEmpty) 'phoneNumber': phone,
+    };
+
+    try {
+      final res = await widget.apiClient.post('/accounts', body: body);
+      final created = HomeownerAccountRecord.fromJson(
+        res['data'] as Map<String, dynamic>,
+      );
+      if (!mounted) return;
+      setState(() {
+        _lastCreated = created;
+        _upsertSessionAccount(created);
+        _usernameCtrl.clear();
+        _displayNameCtrl.clear();
+        _emailCtrl.clear();
+        _phoneCtrl.clear();
+        _passwordCtrl.clear();
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _createError = _mapCreateError(e));
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _createError = 'Không thể kết nối máy chủ. Vui lòng thử lại.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _creating = false);
+    }
+  }
+
+  String _mapCreateError(ApiException e) {
+    if (e.code == 'ACCOUNT_ALREADY_EXISTS') {
+      return 'Username hoặc email đã được sử dụng. Vui lòng chọn thông tin khác.';
+    }
+    if (e.code == 'INVALID_INPUT') {
+      return 'Thông tin tài khoản chưa hợp lệ (kiểm tra email và mật khẩu ≥ 12 ký tự).';
+    }
+    return e.message;
+  }
+
+  Future<void> _lockAccountById(String accountId) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Khóa tài khoản #$accountId?'),
+        content: const Text(
+          'Tài khoản này sẽ không thể đăng nhập và mọi phiên đang hoạt động sẽ bị thu hồi ngay lập tức. Hồ sơ căn hộ và cư trú vẫn được giữ nguyên.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+            ),
+            child: const Text('Xác nhận khóa'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      _locking = true;
+      _lockError = null;
+      _lockSuccess = null;
+    });
+
+    try {
+      final res = await widget.apiClient.patch(
+        '/accounts/$accountId/status',
+        body: {'status': 'LOCKED'},
+      );
+      final updated = HomeownerAccountRecord.fromJson(
+        res['data'] as Map<String, dynamic>,
+      );
+      if (!mounted) return;
+      setState(() {
+        _upsertSessionAccount(updated);
+        _lockSuccess =
+            'Tài khoản #${updated.id} (${updated.username}) đang ở trạng thái LOCKED.';
+        _lockIdCtrl.clear();
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _lockError = _mapLockError(e));
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _lockError = 'Không thể kết nối máy chủ. Vui lòng thử lại.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _locking = false);
+    }
+  }
+
+  String _mapLockError(ApiException e) {
+    switch (e.code) {
+      case 'ACCOUNT_NOT_FOUND':
+        return 'Không tìm thấy tài khoản Chủ nhà (HOMEOWNER) với ID này.';
+      case 'ACCOUNT_STATUS_CONFLICT':
+        return 'Tài khoản đang ở trạng thái INACTIVE, không thể khóa.';
+      default:
+        return e.message;
+    }
+  }
+
+  void _upsertSessionAccount(HomeownerAccountRecord account) {
+    final idx = _sessionAccounts.indexWhere((a) => a.id == account.id);
+    if (idx >= 0) {
+      _sessionAccounts[idx] = account;
+    } else {
+      _sessionAccounts.insert(0, account);
+    }
+  }
+
+  Future<void> _copyId(String id) async {
+    await Clipboard.setData(ClipboardData(text: id));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Đã sao chép ID tài khoản #$id.')),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(28),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Quản lý Tài khoản Chủ nhà',
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF1E293B),
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Tạo tài khoản HOMEOWNER (AUTH-02) và khóa tài khoản (BE-08). Dùng ID tài khoản để gán vào căn hộ.',
+            style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+          ),
+          const SizedBox(height: 20),
+
+          Expanded(
+            child: ListView(
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(flex: 6, child: _buildCreateAccountCard()),
+                    const SizedBox(width: 20),
+                    Expanded(flex: 5, child: _buildLockAccountCard()),
+                  ],
+                ),
+                const SizedBox(height: 24),
+                _buildSessionAccountsSection(),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCreateAccountCard() {
+    return Container(
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFCBD5E1)),
+      ),
+      child: Form(
+        key: _createFormKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Tạo tài khoản Chủ nhà mới (POST /accounts)',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF1E293B),
+              ),
+            ),
+            const SizedBox(height: 14),
+
+            if (_createError != null) ...[
+              _Banner(
+                message: _createError!,
+                isError: true,
+              ),
+              const SizedBox(height: 14),
+            ],
+
+            if (_lastCreated != null) ...[
+              _Banner(
+                message:
+                    'Tạo thành công tài khoản #${_lastCreated!.id} (${_lastCreated!.username} · ${_lastCreated!.status}). Có thể dùng ID #${_lastCreated!.id} để gán căn hộ.',
+                isError: false,
+              ),
+              const SizedBox(height: 14),
+            ],
+
+            Row(
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    controller: _usernameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Username *',
+                      hintText: 'VD: linh_a201',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (v) {
+                      final val = v?.trim() ?? '';
+                      if (val.isEmpty || val.length > 100) {
+                        return 'Nhập username (1–100 ký tự).';
+                      }
+                      return null;
+                    },
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextFormField(
+                    controller: _displayNameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Tên hiển thị *',
+                      hintText: 'VD: Nguyễn Thị Linh',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (v) {
+                      final val = v?.trim() ?? '';
+                      if (val.isEmpty || val.length > 150) {
+                        return 'Nhập tên hiển thị (1–150 ký tự).';
+                      }
+                      return null;
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+
+            Row(
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    controller: _emailCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Email *',
+                      hintText: 'VD: linh@example.com',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (v) {
+                      final val = v?.trim() ?? '';
+                      if (val.isEmpty || !val.contains('@')) {
+                        return 'Nhập email hợp lệ.';
+                      }
+                      return null;
+                    },
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextFormField(
+                    controller: _phoneCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Số điện thoại',
+                      hintText: 'Không bắt buộc',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (v) {
+                      final val = v?.trim() ?? '';
+                      if (val.length > 30) {
+                        return 'Tối đa 30 ký tự.';
+                      }
+                      return null;
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+
+            TextFormField(
+              controller: _passwordCtrl,
+              obscureText: _obscurePassword,
+              decoration: InputDecoration(
+                labelText: 'Mật khẩu khởi tạo *',
+                helperText:
+                    'Bắt buộc tối thiểu 12 ký tự và tối đa 72 byte UTF-8.',
+                border: const OutlineInputBorder(),
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscurePassword
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
+                  onPressed: () =>
+                      setState(() => _obscurePassword = !_obscurePassword),
+                ),
+              ),
+              validator: (v) {
+                final val = v ?? '';
+                if (val.length < 12) {
+                  return 'Mật khẩu cần ít nhất 12 ký tự.';
+                }
+                if (utf8.encode(val).length > 72) {
+                  return 'Mật khẩu vượt quá giới hạn 72 byte UTF-8.';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 18),
+
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton.icon(
+                onPressed: _creating ? null : _createAccount,
+                icon: const Icon(Icons.person_add_alt_1, size: 18),
+                label: Text(_creating ? 'Đang tạo...' : 'Tạo tài khoản'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF263852),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 14,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLockAccountCard() {
+    return Container(
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFCBD5E1)),
+      ),
+      child: Form(
+        key: _lockFormKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Khóa tài khoản Chủ nhà (PATCH /accounts/{id}/status)',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF1E293B),
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Thu hồi toàn bộ phiên đăng nhập hiện có nhưng vẫn giữ nguyên lịch sử căn hộ và cư trú.',
+              style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+            ),
+            const SizedBox(height: 16),
+
+            if (_lockError != null) ...[
+              _Banner(message: _lockError!, isError: true),
+              const SizedBox(height: 14),
+            ],
+
+            if (_lockSuccess != null) ...[
+              _Banner(message: _lockSuccess!, isError: false),
+              const SizedBox(height: 14),
+            ],
+
+            TextFormField(
+              controller: _lockIdCtrl,
+              decoration: const InputDecoration(
+                labelText: 'ID Tài khoản Chủ nhà cần khóa *',
+                hintText: 'VD: 12',
+                border: OutlineInputBorder(),
+              ),
+              validator: (v) {
+                final val = v?.trim() ?? '';
+                if (!RegExp(r'^[1-9][0-9]{0,18}$').hasMatch(val)) {
+                  return 'Nhập ID tài khoản là số nguyên dương hợp lệ.';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 18),
+
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton.icon(
+                onPressed: _locking
+                    ? null
+                    : () {
+                        if (_lockFormKey.currentState!.validate()) {
+                          _lockAccountById(_lockIdCtrl.text.trim());
+                        }
+                      },
+                icon: const Icon(Icons.lock_outline, size: 18),
+                label: Text(_locking ? 'Đang khóa...' : 'Khóa tài khoản'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFFDC2626),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 14,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSessionAccountsSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Tài khoản đã tạo / thao tác trong phiên làm việc',
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            color: Color(0xFF1E293B),
+          ),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Backend hiện chưa cung cấp API liệt kê toàn bộ tài khoản — danh sách dưới đây lưu các tài khoản vừa tạo/cập nhật trong phiên này để bạn tiện sao chép ID.',
+          style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+        ),
+        const SizedBox(height: 10),
+        Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: const Color(0xFFCBD5E1)),
+          ),
+          child: _sessionAccounts.isEmpty
+              ? const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text(
+                    'Chưa có tài khoản nào được tạo trong phiên này.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Color(0xFF64748B)),
+                  ),
+                )
+              : Column(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFE2E8F0),
+                        borderRadius:
+                            BorderRadius.vertical(top: Radius.circular(9)),
+                      ),
+                      child: const Row(
+                        children: [
+                          Expanded(
+                            flex: 1,
+                            child: Text('ID',
+                                style: TextStyle(fontWeight: FontWeight.w600)),
+                          ),
+                          Expanded(
+                            flex: 2,
+                            child: Text('Username',
+                                style: TextStyle(fontWeight: FontWeight.w600)),
+                          ),
+                          Expanded(
+                            flex: 2,
+                            child: Text('Tên hiển thị',
+                                style: TextStyle(fontWeight: FontWeight.w600)),
+                          ),
+                          Expanded(
+                            flex: 2,
+                            child: Text('Trạng thái',
+                                style: TextStyle(fontWeight: FontWeight.w600)),
+                          ),
+                          Expanded(
+                            flex: 3,
+                            child: Text('Thao tác',
+                                style: TextStyle(fontWeight: FontWeight.w600)),
+                          ),
+                        ],
+                      ),
+                    ),
+                    ..._sessionAccounts.map(
+                      (acc) => Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 10,
+                        ),
+                        decoration: const BoxDecoration(
+                          border: Border(
+                            top: BorderSide(color: Color(0xFFE2E8F0)),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(flex: 1, child: Text('#${acc.id}')),
+                            Expanded(flex: 2, child: Text(acc.username)),
+                            Expanded(flex: 2, child: Text(acc.displayName)),
+                            Expanded(
+                              flex: 2,
+                              child: Text(
+                                acc.status,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  color: acc.status == 'ACTIVE'
+                                      ? const Color(0xFF15803D)
+                                      : const Color(0xFFB91C1C),
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              flex: 3,
+                              child: Row(
+                                children: [
+                                  TextButton.icon(
+                                    onPressed: () => _copyId(acc.id),
+                                    icon: const Icon(Icons.copy, size: 15),
+                                    label: const Text('Copy ID'),
+                                  ),
+                                  if (acc.status == 'ACTIVE')
+                                    TextButton(
+                                      onPressed: _locking
+                                          ? null
+                                          : () => _lockAccountById(acc.id),
+                                      style: TextButton.styleFrom(
+                                        foregroundColor:
+                                            const Color(0xFFDC2626),
+                                      ),
+                                      child: const Text('Khóa'),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Banner extends StatelessWidget {
+  final String message;
+  final bool isError;
+  const _Banner({required this.message, required this.isError});
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = isError ? const Color(0xFFFEF2F2) : const Color(0xFFF0FDF4);
+    final border =
+        isError ? const Color(0xFFDC2626) : const Color(0xFF16A34A);
+    final fg = isError ? const Color(0xFFB91C1C) : const Color(0xFF166534);
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: border),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            isError ? Icons.error_outline : Icons.check_circle_outline,
+            color: fg,
+            size: 18,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                fontSize: 12,
+                color: fg,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -1,7 +1,16 @@
 import 'package:material_ui/material_ui.dart';
 import '../../core/api_client.dart';
+import '../accounts/accounts_view.dart';
 import '../apartments/apartments_view.dart';
 import '../auth/login_screen.dart';
+import '../billing/debt_payments_view.dart';
+import '../billing/invoices_view.dart';
+import '../operations/announcements_view.dart';
+import '../operations/facilities_view.dart';
+import '../operations/parking_view.dart';
+import '../operations/service_requests_view.dart';
+import '../utilities/utilities_view.dart';
+import 'overview_view.dart';
 
 class AdminShell extends StatefulWidget {
   final ApiClient apiClient;
@@ -22,6 +31,9 @@ class _AdminShellState extends State<AdminShell> {
     'Quản lý Hóa đơn',
     'Xử lý Phản ánh',
     'Theo dõi Công nợ',
+    'Thông báo',
+    'Cơ sở vật chất',
+    'Quản lý Gửi xe',
   ];
 
   Future<void> _handleLogout() async {
@@ -135,28 +147,23 @@ class _AdminShellState extends State<AdminShell> {
 
           // Workspace chính bên phải
           Expanded(
-            child: _selectedIndex == 2
-                ? ApartmentsView(apiClient: widget.apiClient)
-                : Padding(
-                    padding: const EdgeInsets.all(28),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _menuItems[_selectedIndex],
-                          style: const TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        const Text(
-                          'Phân hệ này sẽ được tích hợp trong bước tiếp theo.',
-                          style: TextStyle(color: Color(0xFF64748B)),
-                        ),
-                      ],
-                    ),
-                  ),
+            child: switch (_selectedIndex) {
+              0 => OverviewView(
+                  apiClient: widget.apiClient,
+                  onNavigateTab: (index) =>
+                      setState(() => _selectedIndex = index),
+                ),
+              1 => AccountsView(apiClient: widget.apiClient),
+              2 => ApartmentsView(apiClient: widget.apiClient),
+              3 => UtilitiesView(apiClient: widget.apiClient),
+              4 => InvoicesView(apiClient: widget.apiClient),
+              5 => ServiceRequestsView(apiClient: widget.apiClient),
+              6 => DebtPaymentsView(apiClient: widget.apiClient),
+              7 => AnnouncementsView(apiClient: widget.apiClient),
+              8 => FacilitiesView(apiClient: widget.apiClient),
+              9 => ParkingView(apiClient: widget.apiClient),
+              _ => const SizedBox.shrink(),
+            },
           ),
         ],
       ),
