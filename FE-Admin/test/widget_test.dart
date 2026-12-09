@@ -649,4 +649,244 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('Admin billing tabs preview/issue invoice and confirm payment',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    var issued = false;
+    var paymentConfirmed = false;
+
+    final mockClient = MockClient((request) async {
+      final path = request.url.path;
+      if (path.endsWith('/auth/login')) {
+        return http.Response(
+          jsonEncode({
+            'data': {
+              'accessToken': 'acc-1',
+              'refreshToken': 'ref-1',
+              'user': {
+                'id': '1',
+                'username': 'admin',
+                'displayName': 'Quản trị viên',
+                'role': 'ADMIN',
+              },
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/apartments')) {
+        return http.Response(
+          jsonEncode({
+            'data': [
+              {
+                'id': '101',
+                'apartmentNumber': 'A101',
+                'floorNumber': 1,
+                'area': '72.00',
+              },
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/apartments/101/invoice-preview')) {
+        return http.Response(
+          jsonEncode({
+            'data': {
+              'apartmentId': '101',
+              'apartmentNumber': 'A101',
+              'period': '2026-12',
+              'invoiceNumber': 'HD-202612-A101',
+              'issuedInvoiceId': null,
+              'issuable': true,
+              'missing': [],
+              'lines': [
+                {
+                  'feeCode': 'ELECTRICITY',
+                  'feeName': 'Tiền điện',
+                  'description': 'Điện kỳ 2026-12',
+                  'quantity': '180.000',
+                  'unit': 'kWh',
+                  'unitPrice': '3800.0000',
+                  'amount': '684000',
+                  'utilityReadingId': '70',
+                },
+              ],
+              'totalAmount': '684000',
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/apartments/101/invoices') &&
+          request.method == 'POST') {
+        issued = true;
+        return http.Response(
+          jsonEncode({
+            'data': {
+              'id': '90',
+              'invoiceNumber': 'HD-202612-A101',
+              'apartmentId': '101',
+              'apartmentNumber': 'A101',
+              'period': '2026-12',
+              'status': 'ISSUED',
+              'issuedAt': '2026-12-09T08:00:00.000Z',
+              'issuedBy': {'id': '1', 'displayName': 'Admin'},
+              'dueDate': '2027-01-15',
+              'totalAmount': '684000',
+              'paidAmount': '0',
+              'outstandingAmount': '684000',
+              'pendingAmount': '0',
+              'payableAmount': '684000',
+              'paymentStatus': 'UNPAID',
+              'lines': [],
+            },
+          }),
+          201,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/invoices')) {
+        final list = issued
+            ? [
+                {
+                  'id': '90',
+                  'invoiceNumber': 'HD-202612-A101',
+                  'apartmentId': '101',
+                  'apartmentNumber': 'A101',
+                  'period': '2026-12',
+                  'status': 'ISSUED',
+                  'issuedAt': '2026-12-09T08:00:00.000Z',
+                  'issuedBy': {'id': '1', 'displayName': 'Admin'},
+                  'dueDate': '2027-01-15',
+                  'totalAmount': '684000',
+                  'paidAmount': paymentConfirmed ? '684000' : '0',
+                  'outstandingAmount': paymentConfirmed ? '0' : '684000',
+                  'pendingAmount': '0',
+                  'payableAmount': paymentConfirmed ? '0' : '684000',
+                  'paymentStatus': paymentConfirmed ? 'PAID' : 'UNPAID',
+                },
+              ]
+            : <dynamic>[];
+        return http.Response(
+          jsonEncode({'data': list}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/payments')) {
+        return http.Response(
+          jsonEncode({
+            'data': [
+              {
+                'id': '50',
+                'reference': 'PAY-REF-001',
+                'method': 'BANK_TRANSFER',
+                'status': paymentConfirmed ? 'SUCCEEDED' : 'PENDING',
+                'amount': '684000',
+                'initiatedBy': {'id': '4', 'displayName': 'Hùng'},
+                'initiatedAt': '2026-12-09T08:10:00.000Z',
+                'expiresAt': '2026-12-10T08:10:00.000Z',
+                'confirmedAt':
+                    paymentConfirmed ? '2026-12-09T08:15:00.000Z' : null,
+                'providerReference': paymentConfirmed ? 'VCB-001' : null,
+                'failureReason': null,
+                'resolvedBy': paymentConfirmed
+                    ? {'id': '1', 'displayName': 'Admin'}
+                    : null,
+                'allocations': [
+                  {
+                    'invoiceId': '90',
+                    'invoiceNumber': 'HD-202612-A101',
+                    'apartmentId': '101',
+                    'apartmentNumber': 'A101',
+                    'period': '2026-12',
+                    'amount': '684000',
+                  },
+                ],
+              },
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/payments/50/confirm') && request.method == 'POST') {
+        paymentConfirmed = true;
+        return http.Response(
+          jsonEncode({
+            'data': {
+              'id': '50',
+              'reference': 'PAY-REF-001',
+              'method': 'BANK_TRANSFER',
+              'status': 'SUCCEEDED',
+              'amount': '684000',
+              'initiatedBy': {'id': '4', 'displayName': 'Hùng'},
+              'initiatedAt': '2026-12-09T08:10:00.000Z',
+              'expiresAt': '2026-12-10T08:10:00.000Z',
+              'confirmedAt': '2026-12-09T08:15:00.000Z',
+              'providerReference': 'VCB-001',
+              'failureReason': null,
+              'resolvedBy': {'id': '1', 'displayName': 'Admin'},
+              'allocations': [],
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    final apiClient = ApiClient(
+      session: AuthSession(),
+      httpClient: mockClient,
+      baseUrl: 'http://127.0.0.1:3000/api/v1',
+    );
+
+    await tester.pumpWidget(BlueMoonApp(apiClient: apiClient));
+    await tester.enterText(find.byType(TextFormField).at(0), 'admin');
+    await tester.enterText(find.byType(TextFormField).at(1), 'secret123456');
+    await tester.tap(find.text('Đăng nhập'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Quản lý Hóa đơn'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Lập & Phát hành Hóa đơn'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Xem trước hóa đơn (Preview)'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Số HĐ dự kiến: HD-202612-A101'), findsOneWidget);
+    await tester.tap(find.text('Xác nhận & Phát hành'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('HD-202612-A101'), findsOneWidget);
+
+    await tester.tap(find.text('Theo dõi Công nợ'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('#50 · PAY-REF-001'), findsOneWidget);
+    await tester.tap(find.text('Xác nhận'));
+    await tester.pumpAndSettle();
+
+    final confirmField = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(TextFormField),
+    );
+    await tester.enterText(confirmField.first, 'VCB-001');
+    await tester.tap(find.text('Xác nhận thu'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('SUCCEEDED'), findsOneWidget);
+  });
 }

@@ -3,6 +3,8 @@ import '../../core/api_client.dart';
 import '../accounts/accounts_view.dart';
 import '../apartments/apartments_view.dart';
 import '../auth/login_screen.dart';
+import '../billing/debt_payments_view.dart';
+import '../billing/invoices_view.dart';
 import '../utilities/utilities_view.dart';
 
 class AdminShell extends StatefulWidget {
@@ -137,32 +139,33 @@ class _AdminShellState extends State<AdminShell> {
 
           // Workspace chính bên phải
           Expanded(
-            child: _selectedIndex == 1
-                ? AccountsView(apiClient: widget.apiClient)
-                : _selectedIndex == 2
-                    ? ApartmentsView(apiClient: widget.apiClient)
-                    : _selectedIndex == 3
-                        ? UtilitiesView(apiClient: widget.apiClient)
-                        : Padding(
-                    padding: const EdgeInsets.all(28),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _menuItems[_selectedIndex],
-                          style: const TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
-                          ),
+            child: switch (_selectedIndex) {
+              1 => AccountsView(apiClient: widget.apiClient),
+              2 => ApartmentsView(apiClient: widget.apiClient),
+              3 => UtilitiesView(apiClient: widget.apiClient),
+              4 => InvoicesView(apiClient: widget.apiClient),
+              6 => DebtPaymentsView(apiClient: widget.apiClient),
+              _ => Padding(
+                  padding: const EdgeInsets.all(28),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _menuItems[_selectedIndex],
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold,
                         ),
-                        const SizedBox(height: 8),
-                        const Text(
-                          'Phân hệ này sẽ được tích hợp trong bước tiếp theo.',
-                          style: TextStyle(color: Color(0xFF64748B)),
-                        ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Phân hệ này sẽ được tích hợp trong bước tiếp theo.',
+                        style: TextStyle(color: Color(0xFF64748B)),
+                      ),
+                    ],
                   ),
+                ),
+            },
           ),
         ],
       ),
