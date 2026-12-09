@@ -889,4 +889,450 @@ void main() {
 
     expect(find.text('SUCCEEDED'), findsOneWidget);
   });
+
+  testWidgets(
+      'Admin operations tabs handle service requests, announcements, facilities, parking, and overview',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    var reqStatus = 'NEW';
+    final announcements = <Map<String, dynamic>>[];
+    var facilityStatus = 'OPERATIONAL';
+    final facilityHistory = <Map<String, dynamic>>[];
+    var parkingStatus = 'PENDING';
+    final parkingPasses = <Map<String, dynamic>>[];
+
+    final mockClient = MockClient((request) async {
+      final path = request.url.path;
+
+      if (path.endsWith('/auth/login')) {
+        return http.Response(
+          jsonEncode({
+            'data': {
+              'accessToken': 'acc-1',
+              'refreshToken': 'ref-1',
+              'user': {
+                'id': '1',
+                'username': 'admin',
+                'displayName': 'Quản trị viên',
+                'role': 'ADMIN',
+              },
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/apartments')) {
+        return http.Response(
+          jsonEncode({
+            'data': [
+              {
+                'id': '101',
+                'apartmentNumber': 'A101',
+                'floorNumber': 1,
+                'area': '72.00',
+              },
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/invoices')) {
+        return http.Response(
+          jsonEncode({'data': []}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/payments')) {
+        return http.Response(
+          jsonEncode({'data': []}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/request-categories')) {
+        return http.Response(
+          jsonEncode({
+            'data': [
+              {'id': '1', 'code': 'LIGHTING', 'name': 'Chiếu sáng'},
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/service-requests') && request.method == 'GET') {
+        return http.Response(
+          jsonEncode({
+            'data': [
+              {
+                'id': '301',
+                'requestNumber': 'REQ-001',
+                'title': 'Hành lang tầng 2 tối',
+                'status': reqStatus,
+                'category': {'id': '1', 'name': 'Chiếu sáng'},
+                'apartmentId': '101',
+                'apartmentNumber': 'A101',
+                'submittedBy': {'id': '4', 'displayName': 'Hùng'},
+                'submittedAt': '2026-12-09T07:00:00.000Z',
+                'lastUpdatedAt': '2026-12-09T07:00:00.000Z',
+                'closedAt': null,
+              },
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/service-requests/301') && request.method == 'GET') {
+        return http.Response(
+          jsonEncode({
+            'data': {
+              'id': '301',
+              'requestNumber': 'REQ-001',
+              'title': 'Hành lang tầng 2 tối',
+              'description': 'Bóng đèn hành lang bị cháy từ tối qua.',
+              'status': reqStatus,
+              'category': {'id': '1', 'name': 'Chiếu sáng'},
+              'apartmentId': '101',
+              'apartmentNumber': 'A101',
+              'submittedBy': {'id': '4', 'displayName': 'Hùng'},
+              'submittedAt': '2026-12-09T07:00:00.000Z',
+              'lastUpdatedAt': '2026-12-09T07:00:00.000Z',
+              'closedAt': null,
+              'history': [],
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/service-requests/301/status') &&
+          request.method == 'POST') {
+        reqStatus = 'IN_PROGRESS';
+        return http.Response(
+          jsonEncode({
+            'data': {
+              'id': '301',
+              'requestNumber': 'REQ-001',
+              'title': 'Hành lang tầng 2 tối',
+              'description': 'Bóng đèn hành lang bị cháy từ tối qua.',
+              'status': reqStatus,
+              'category': {'id': '1', 'name': 'Chiếu sáng'},
+              'apartmentId': '101',
+              'apartmentNumber': 'A101',
+              'submittedBy': {'id': '4', 'displayName': 'Hùng'},
+              'submittedAt': '2026-12-09T07:00:00.000Z',
+              'lastUpdatedAt': '2026-12-09T08:00:00.000Z',
+              'closedAt': null,
+              'history': [
+                {
+                  'id': '1',
+                  'action': 'STATUS_CHANGE',
+                  'previousStatus': 'NEW',
+                  'newStatus': 'IN_PROGRESS',
+                  'content': 'Đã cử kỹ thuật kiểm tra',
+                  'recordedAt': '2026-12-09T08:00:00.000Z',
+                  'recordedBy': {'displayName': 'Admin', 'role': 'ADMIN'},
+                },
+              ],
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/announcements') && request.method == 'GET') {
+        return http.Response(
+          jsonEncode({'data': announcements}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/announcements') && request.method == 'POST') {
+        final payload = jsonDecode(request.body) as Map<String, dynamic>;
+        final isPub = payload['publish'] == true;
+        announcements.add({
+          'id': '401',
+          'title': payload['title'],
+          'content': payload['content'],
+          'status': isPub ? 'PUBLISHED' : 'DRAFT',
+          'audience': payload['audience'],
+          'apartments': [],
+          'createdAt': '2026-12-09T08:00:00.000Z',
+          'publishedAt': isPub ? '2026-12-09T08:00:00.000Z' : null,
+          'publishedBy': isPub ? {'displayName': 'Admin'} : null,
+          'expiresAt': null,
+        });
+        return http.Response(
+          jsonEncode({'data': announcements.last}),
+          201,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/facilities') && request.method == 'GET') {
+        return http.Response(
+          jsonEncode({
+            'data': [
+              {
+                'id': '501',
+                'code': 'ELEV-A1',
+                'name': 'Thang máy A1',
+                'type': 'ELEVATOR',
+                'location': 'Tháp A',
+                'status': facilityStatus,
+                'installedOn': '2024-01-10',
+                'statusChangedAt': '2026-12-09T07:00:00.000Z',
+                'lastChange': null,
+                'history': facilityHistory,
+              },
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/facilities/501') && request.method == 'GET') {
+        return http.Response(
+          jsonEncode({
+            'data': {
+              'id': '501',
+              'code': 'ELEV-A1',
+              'name': 'Thang máy A1',
+              'type': 'ELEVATOR',
+              'location': 'Tháp A',
+              'status': facilityStatus,
+              'installedOn': '2024-01-10',
+              'statusChangedAt': '2026-12-09T07:00:00.000Z',
+              'lastChange': null,
+              'history': facilityHistory,
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/facilities/501/status') && request.method == 'POST') {
+        final payload = jsonDecode(request.body) as Map<String, dynamic>;
+        final prev = facilityStatus;
+        facilityStatus = payload['status'] as String;
+        facilityHistory.add({
+          'id': '1',
+          'previousStatus': prev,
+          'newStatus': facilityStatus,
+          'changedAt': '2026-12-09T09:00:00.000Z',
+          'note': payload['note'],
+          'changedBy': {'displayName': 'Admin'},
+        });
+        return http.Response(
+          jsonEncode({
+            'data': {
+              'id': '501',
+              'code': 'ELEV-A1',
+              'name': 'Thang máy A1',
+              'type': 'ELEVATOR',
+              'location': 'Tháp A',
+              'status': facilityStatus,
+              'installedOn': '2024-01-10',
+              'statusChangedAt': '2026-12-09T09:00:00.000Z',
+              'lastChange': facilityHistory.last,
+              'history': facilityHistory,
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/parking-registrations') && request.method == 'GET') {
+        return http.Response(
+          jsonEncode({
+            'data': [
+              {
+                'id': '601',
+                'status': parkingStatus,
+                'apartmentId': '101',
+                'apartmentNumber': 'A101',
+                'vehicle': {
+                  'licensePlate': '30A-999.99',
+                  'vehicleType': 'CAR',
+                  'brand': 'Toyota',
+                  'color': 'Đen',
+                },
+                'requestedStartDate': '2026-12-10',
+                'submittedAt': '2026-12-08T08:00:00.000Z',
+                'reviewNote': null,
+                'monthlyPasses': parkingPasses,
+              },
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/parking-registrations/601/review') &&
+          request.method == 'POST') {
+        parkingStatus = 'APPROVED';
+        return http.Response(
+          jsonEncode({
+            'data': {
+              'id': '601',
+              'status': parkingStatus,
+              'apartmentId': '101',
+              'apartmentNumber': 'A101',
+              'vehicle': {
+                'licensePlate': '30A-999.99',
+                'vehicleType': 'CAR',
+                'brand': 'Toyota',
+                'color': 'Đen',
+              },
+              'requestedStartDate': '2026-12-10',
+              'submittedAt': '2026-12-08T08:00:00.000Z',
+              'reviewNote': null,
+              'monthlyPasses': parkingPasses,
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/parking-registrations/601/monthly-passes') &&
+          request.method == 'POST') {
+        parkingPasses.add({
+          'id': '701',
+          'passNumber': 'MP-202612-01',
+          'validFrom': '2026-12-01',
+          'validUntil': '2026-12-31',
+          'status': 'ACTIVE',
+        });
+        return http.Response(
+          jsonEncode({
+            'data': {
+              'id': '601',
+              'status': parkingStatus,
+              'apartmentId': '101',
+              'apartmentNumber': 'A101',
+              'vehicle': {
+                'licensePlate': '30A-999.99',
+                'vehicleType': 'CAR',
+                'brand': 'Toyota',
+                'color': 'Đen',
+              },
+              'requestedStartDate': '2026-12-10',
+              'submittedAt': '2026-12-08T08:00:00.000Z',
+              'reviewNote': null,
+              'monthlyPasses': parkingPasses,
+            },
+          }),
+          201,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/parking-areas')) {
+        return http.Response(
+          jsonEncode({'data': []}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/parking-sessions')) {
+        return http.Response(
+          jsonEncode({'data': []}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    final apiClient = ApiClient(
+      session: AuthSession(),
+      httpClient: mockClient,
+      baseUrl: 'http://127.0.0.1:3000/api/v1',
+    );
+
+    await tester.pumpWidget(BlueMoonApp(apiClient: apiClient));
+    await tester.enterText(find.byType(TextFormField).at(0), 'admin');
+    await tester.enterText(find.byType(TextFormField).at(1), 'secret123456');
+    await tester.tap(find.text('Đăng nhập'));
+    await tester.pumpAndSettle();
+
+    // 1. Xử lý Phản ánh
+    await tester.tap(find.text('Xử lý Phản ánh'));
+    await tester.pumpAndSettle();
+    expect(find.text('REQ-001'), findsOneWidget);
+    await tester.tap(find.text('Xem & Xử lý'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tiếp nhận (IN_PROGRESS)'));
+    await tester.pumpAndSettle();
+    expect(find.text('IN_PROGRESS'), findsOneWidget);
+    await tester.tap(find.text('Đóng'));
+    await tester.pumpAndSettle();
+
+    // 2. Thông báo
+    await tester.tap(find.text('Thông báo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tạo thông báo'));
+    await tester.pumpAndSettle();
+    final annFields = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(TextFormField),
+    );
+    await tester.enterText(annFields.at(0), 'Bảo trì thang máy A1');
+    await tester.enterText(annFields.at(1), 'Tạm dừng từ 14h đến 16h.');
+    await tester.tap(find.text('Lưu thông báo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bảo trì thang máy A1'), findsOneWidget);
+    expect(find.text('PUBLISHED · Toàn tòa'), findsOneWidget);
+
+    // 3. Cơ sở vật chất
+    await tester.tap(find.text('Cơ sở vật chất'));
+    await tester.pumpAndSettle();
+    expect(find.text('ELEV-A1'), findsOneWidget);
+    await tester.tap(find.text('Thang máy A1'));
+    await tester.pumpAndSettle();
+    final dialogDropdown = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(DropdownButtonFormField<String>),
+    );
+    await tester.tap(dialogDropdown);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('MAINTENANCE').last);
+    await tester.pumpAndSettle();
+    final facNote = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(facNote, 'Bảo trì định kỳ');
+    await tester.tap(find.text('Cập nhật trạng thái'));
+    await tester.pumpAndSettle();
+    expect(find.text('OPERATIONAL -> MAINTENANCE'), findsOneWidget);
+    await tester.tap(find.text('Đóng'));
+    await tester.pumpAndSettle();
+
+    // 4. Quản lý Gửi xe
+    await tester.tap(find.text('Quản lý Gửi xe'));
+    await tester.pumpAndSettle();
+    expect(find.text('30A-999.99'), findsOneWidget);
+    await tester.tap(find.text('Duyệt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Xác nhận duyệt'));
+    await tester.pumpAndSettle();
+    expect(find.text('APPROVED'), findsOneWidget);
+    await tester.tap(find.text('Cấp vé tháng'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cấp vé'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('MP-202612-01'), findsOneWidget);
+
+    // 5. Tổng quan
+    await tester.tap(find.text('Tổng quan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tổng quan Vận hành Chung cư'), findsOneWidget);
+    expect(find.text('Tổng số căn hộ'), findsOneWidget);
+  });
 }
