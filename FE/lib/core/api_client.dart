@@ -98,6 +98,19 @@ class ApiClient {
     );
   }
 
+  Future<Map<String, dynamic>> post(
+    String path, {
+    Map<String, dynamic>? body,
+  }) {
+    return _authorizedRequest(
+      (headers) => _http.post(
+        Uri.parse('$baseUrl$path'),
+        headers: headers,
+        body: body == null ? null : jsonEncode(body),
+      ),
+    );
+  }
+
   Future<Map<String, dynamic>> patch(
     String path, {
     required Map<String, dynamic> body,

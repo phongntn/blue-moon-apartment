@@ -1,8 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import '../../core/api_client.dart';
+import '../announcements/announcement_models.dart';
+import '../announcements/announcements_tab.dart';
 import '../apartments/apartment_detail_screen.dart';
 import '../apartments/apartment_models.dart';
 import '../auth/login_screen.dart';
+import '../billing/billing_tab.dart';
+import '../requests/request_list_screen.dart';
 
 class ResidentHomeScreen extends StatefulWidget {
   final ApiClient apiClient;
@@ -17,11 +21,29 @@ class _ResidentHomeScreenState extends State<ResidentHomeScreen> {
   bool _loading = true;
   String? _loadError;
   List<ApartmentSummary> _apartments = const [];
+  int _unreadAnnouncementCount = 0;
 
   @override
   void initState() {
     super.initState();
     _fetchApartments();
+    _fetchUnreadAnnouncementCount();
+  }
+
+  Future<void> _fetchUnreadAnnouncementCount() async {
+    try {
+      final res = await widget.apiClient.get('/announcements');
+      final rawList = (res['data'] as List<dynamic>?) ?? const [];
+      final unread = rawList
+          .map((e) => AnnouncementItem.fromJson(e as Map<String, dynamic>))
+          .where((a) => !a.isRead)
+          .length;
+      if (mounted) {
+        setState(() => _unreadAnnouncementCount = unread);
+      }
+    } catch (_) {
+      // Không chặn màn hình trang chủ nếu chưa tải được badge thông báo.
+    }
   }
 
   Future<void> _fetchApartments() async {
@@ -95,30 +117,47 @@ class _ResidentHomeScreenState extends State<ResidentHomeScreen> {
       body: SafeArea(
         child: _tabIndex == 0
             ? _buildHomeTab(user?.displayName ?? user?.username ?? 'Cư dân')
-            : _tabIndex == 3
-                ? _buildProfileTab(user)
-                : _buildComingSoonTab(_tabIndex == 1 ? 'Thông báo' : 'Hóa đơn'),
+            : _tabIndex == 1
+            ? AnnouncementsTab(
+                apiClient: widget.apiClient,
+                onUnreadCountChanged: (count) {
+                  if (mounted && _unreadAnnouncementCount != count) {
+                    setState(() => _unreadAnnouncementCount = count);
+                  }
+                },
+              )
+            : _tabIndex == 2
+            ? BillingTab(apiClient: widget.apiClient)
+            : _buildProfileTab(user),
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tabIndex,
         onDestinationSelected: (i) => setState(() => _tabIndex = i),
-        destinations: const [
-          NavigationDestination(
+        destinations: [
+          const NavigationDestination(
             icon: Icon(Icons.home_outlined),
             selectedIcon: Icon(Icons.home),
             label: 'Trang chủ',
           ),
           NavigationDestination(
-            icon: Icon(Icons.notifications_outlined),
-            selectedIcon: Icon(Icons.notifications),
+            icon: Badge.count(
+              count: _unreadAnnouncementCount,
+              isLabelVisible: _unreadAnnouncementCount > 0,
+              child: const Icon(Icons.notifications_outlined),
+            ),
+            selectedIcon: Badge.count(
+              count: _unreadAnnouncementCount,
+              isLabelVisible: _unreadAnnouncementCount > 0,
+              child: const Icon(Icons.notifications),
+            ),
             label: 'Thông báo',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.receipt_long_outlined),
             selectedIcon: Icon(Icons.receipt_long),
             label: 'Hóa đơn',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.person_outline),
             selectedIcon: Icon(Icons.person),
             label: 'Cá nhân',
@@ -213,13 +252,34 @@ class _ResidentHomeScreenState extends State<ResidentHomeScreen> {
             crossAxisSpacing: 10,
             mainAxisSpacing: 10,
             childAspectRatio: 2.3,
-            children: const [
-              _UtilityTile(icon: Icons.people_outline, label: 'Nhân khẩu'),
+            children: [
+              const _UtilityTile(
+                icon: Icons.people_outline,
+                label: 'Nhân khẩu',
+              ),
+              const _UtilityTile(
+                icon: Icons.directions_car_outlined,
+                label: 'Đỗ xe',
+              ),
               _UtilityTile(
-                  icon: Icons.directions_car_outlined, label: 'Đỗ xe'),
-              _UtilityTile(icon: Icons.receipt_outlined, label: 'Hóa đơn'),
+                icon: Icons.receipt_outlined,
+                label: 'Hóa đơn',
+                onTap: () => setState(() => _tabIndex = 2),
+              ),
               _UtilityTile(
-                  icon: Icons.feedback_outlined, label: 'Phản ánh'),
+                icon: Icons.feedback_outlined,
+                label: 'Phản ánh',
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => RequestListScreen(
+                        apiClient: widget.apiClient,
+                        apartments: _apartments,
+                      ),
+                    ),
+                  );
+                },
+              ),
             ],
           ),
         ],
@@ -388,61 +448,43 @@ class _ResidentHomeScreenState extends State<ResidentHomeScreen> {
       ],
     );
   }
-
-  Widget _buildComingSoonTab(String title) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.upcoming_outlined,
-                size: 48, color: Color(0xFF64748B)),
-            const SizedBox(height: 12),
-            Text(
-              title,
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'Phân hệ này sẽ được triển khai ở giai đoạn tiếp theo.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Color(0xFF64748B)),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 class _UtilityTile extends StatelessWidget {
   final IconData icon;
   final String label;
-  const _UtilityTile({required this.icon, required this.label});
+  final VoidCallback? onTap;
+  const _UtilityTile({required this.icon, required this.label, this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFFF1F5F9),
+    return Material(
+      color: const Color(0xFFF1F5F9),
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFCBD5E1)),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, size: 18, color: const Color(0xFF263852)),
-          const SizedBox(width: 8),
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-              color: Color(0xFF1E293B),
-            ),
+        onTap: onTap,
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: const Color(0xFFCBD5E1)),
           ),
-        ],
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 18, color: const Color(0xFF263852)),
+              const SizedBox(width: 8),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: Color(0xFF1E293B),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
