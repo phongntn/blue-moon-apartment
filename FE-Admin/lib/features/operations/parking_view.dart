@@ -800,6 +800,52 @@ class _AreasAndSessionsSubTabState extends State<_AreasAndSessionsSubTab> {
     }
   }
 
+  Future<void> _openCheckInDialog() async {
+    final created = await showDialog<ParkingSession>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _CheckInDialog(
+        apiClient: widget.apiClient,
+        areas: _areas,
+      ),
+    );
+    if (created != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Đã ghi nhận ${created.licensePlate} vào khu ${created.areaCode} (${created.ticketCode}).',
+          ),
+        ),
+      );
+      _loadAll();
+    }
+  }
+
+  Future<void> _openCheckOutDialog(ParkingSession session) async {
+    final finished = await showDialog<ParkingSession>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _CheckOutDialog(
+        apiClient: widget.apiClient,
+        session: session,
+      ),
+    );
+    if (finished != null && mounted) {
+      final feeText = finished.collectedAmount ?? finished.fee ?? '0';
+      final receipt = finished.receiptNumber != null
+          ? ' · Phiếu ${finished.receiptNumber}'
+          : '';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Đã cho ${finished.licensePlate} ra bãi · Thu: $feeText đ$receipt.',
+          ),
+        ),
+      );
+      _loadAll();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -893,6 +939,14 @@ class _AreasAndSessionsSubTabState extends State<_AreasAndSessionsSubTab> {
                 onPressed: _loading ? null : _loadAll,
                 icon: const Icon(Icons.refresh, size: 16),
                 label: const Text('Làm mới'),
+              ),
+              FilledButton.icon(
+                onPressed: _loading ? null : _openCheckInDialog,
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF1E3A5F),
+                ),
+                icon: const Icon(Icons.login, size: 16),
+                label: const Text('Xe vào bãi'),
               ),
             ],
           ),
@@ -1028,17 +1082,34 @@ class _AreasAndSessionsSubTabState extends State<_AreasAndSessionsSubTab> {
                                   ),
                                 ],
                               ),
-                              Text(
-                                s.fee != null
-                                    ? 'Phí: ${s.fee} đ'
-                                    : (s.exitTime == null
-                                        ? 'Chưa thu'
-                                        : 'Vé tháng (0 đ)'),
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 12,
-                                  color: Color(0xFF0F172A),
-                                ),
+                              Wrap(
+                                spacing: 10,
+                                runSpacing: 6,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    s.fee != null
+                                        ? 'Phí: ${s.fee} đ${s.receiptNumber != null ? ' · ${s.receiptNumber}' : ''}'
+                                        : (s.exitTime == null
+                                            ? 'Chưa thu'
+                                            : 'Vé tháng (0 đ)'),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 12,
+                                      color: Color(0xFF0F172A),
+                                    ),
+                                  ),
+                                  if (s.exitTime == null)
+                                    FilledButton.icon(
+                                      onPressed: () => _openCheckOutDialog(s),
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor:
+                                            const Color(0xFFB45309),
+                                      ),
+                                      icon: const Icon(Icons.logout, size: 15),
+                                      label: const Text('Xe ra bãi'),
+                                    ),
+                                ],
                               ),
                             ],
                           ),
@@ -1059,4 +1130,339 @@ class _AreasAndSessionsSubTabState extends State<_AreasAndSessionsSubTab> {
     'REJECTED' => (const Color(0xFFFEE2E2), const Color(0xFF991B1B)),
     _ => (const Color(0xFFF1F5F9), const Color(0xFF475569)),
   };
+}
+
+class _CheckInDialog extends StatefulWidget {
+  final ApiClient apiClient;
+  final List<ParkingArea> areas;
+
+  const _CheckInDialog({
+    required this.apiClient,
+    required this.areas,
+  });
+
+  @override
+  State<_CheckInDialog> createState() => _CheckInDialogState();
+}
+
+class _CheckInDialogState extends State<_CheckInDialog> {
+  final _plateCtrl = TextEditingController();
+  final _spaceCtrl = TextEditingController();
+  String? _areaId;
+  String _vehicleType = 'CAR';
+  bool _submitting = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.areas.isNotEmpty) {
+      final firstActive = widget.areas.firstWhere(
+        (a) => a.status == 'ACTIVE' && a.available > 0,
+        orElse: () => widget.areas.first,
+      );
+      _areaId = firstActive.id;
+      _vehicleType = firstActive.vehicleType;
+    }
+  }
+
+  @override
+  void dispose() {
+    _plateCtrl.dispose();
+    _spaceCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final plate = _plateCtrl.text.trim();
+    final space = _spaceCtrl.text.trim();
+    if (plate.isEmpty || _areaId == null) {
+      setState(() => _error = 'Vui lòng nhập biển số và chọn khu đỗ.');
+      return;
+    }
+
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+
+    final body = <String, dynamic>{
+      'licensePlate': plate,
+      'areaId': _areaId,
+      'vehicleType': _vehicleType,
+      if (space.isNotEmpty) 'spaceCode': space,
+    };
+
+    try {
+      final res = await widget.apiClient.post(
+        '/parking-sessions/check-in',
+        body: body,
+      );
+      final session =
+          ParkingSession.fromJson(res['data'] as Map<String, dynamic>);
+      if (mounted) Navigator.pop(context, session);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = switch (e.code) {
+          'VEHICLE_ALREADY_INSIDE' =>
+            'Xe "$plate" hiện đang ở trong bãi, chưa có lượt ra.',
+          'AREA_FULL' => 'Khu đỗ đã hết chỗ trống.',
+          'WRONG_AREA' => 'Loại xe không khớp với khu đỗ đã chọn.',
+          'AREA_CLOSED' => 'Khu đỗ hiện đang đóng hoặc bảo trì.',
+          'SPACE_UNAVAILABLE' => 'Ô đỗ đã chọn không khả dụng.',
+          _ => e.message,
+        };
+      });
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Không thể ghi nhận xe vào bãi.');
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Ghi nhận xe vào bãi',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 12),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF2F2),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: const Color(0xFFFCA5A5)),
+                    ),
+                    child: Text(
+                      _error!,
+                      style: const TextStyle(
+                        color: Color(0xFFB91C1C),
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                ),
+              if (widget.areas.isEmpty)
+                const Text(
+                  'Chưa có khu đỗ xe nào trong hệ thống.',
+                  style: TextStyle(color: Color(0xFF64748B)),
+                )
+              else ...[
+                TextField(
+                  controller: _plateCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Biển số xe *',
+                    hintText: 'VD: 30A-999.99',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: _areaId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Khu đỗ xe *',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  items: widget.areas
+                      .map(
+                        (a) => DropdownMenuItem(
+                          value: a.id,
+                          child: Text(
+                            '${a.code} · ${a.name} (${a.vehicleType}, trống ${a.available})',
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    if (v == null) return;
+                    final area = widget.areas.firstWhere((a) => a.id == v);
+                    setState(() {
+                      _areaId = v;
+                      _vehicleType = area.vehicleType;
+                    });
+                  },
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: _vehicleType,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Loại xe *',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'CAR', child: Text('CAR (Ô tô)')),
+                    DropdownMenuItem(
+                      value: 'MOTORBIKE',
+                      child: Text('MOTORBIKE (Xe máy)'),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _vehicleType = v);
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _spaceCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Mã ô đỗ (tùy chọn)',
+                    hintText: 'VD: C01',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                children: [
+                  TextButton(
+                    onPressed: _submitting ? null : () => Navigator.pop(context),
+                    child: const Text('Hủy'),
+                  ),
+                  if (widget.areas.isNotEmpty)
+                    FilledButton(
+                      onPressed: _submitting ? null : _submit,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF1E3A5F),
+                      ),
+                      child: Text(
+                        _submitting ? 'Đang ghi nhận...' : 'Xác nhận vào bãi',
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CheckOutDialog extends StatefulWidget {
+  final ApiClient apiClient;
+  final ParkingSession session;
+
+  const _CheckOutDialog({
+    required this.apiClient,
+    required this.session,
+  });
+
+  @override
+  State<_CheckOutDialog> createState() => _CheckOutDialogState();
+}
+
+class _CheckOutDialogState extends State<_CheckOutDialog> {
+  bool _submitting = false;
+  String? _error;
+
+  Future<void> _submit() async {
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      final res = await widget.apiClient.post(
+        '/parking-sessions/${widget.session.id}/check-out',
+        body: {},
+      );
+      final updated =
+          ParkingSession.fromJson(res['data'] as Map<String, dynamic>);
+      if (mounted) Navigator.pop(context, updated);
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.code == 'SESSION_NOT_FOUND'
+              ? 'Không tìm thấy lượt gửi xe này.'
+              : e.message;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Không thể ghi nhận xe ra bãi.');
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.session;
+    return Dialog(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Xác nhận xe ra bãi — ${s.licensePlate}',
+                style:
+                    const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Khu ${s.areaCode}${s.spaceCode != null ? ' · Ô ${s.spaceCode}' : ''} · Loại vé ${s.ticketCode}',
+                style: const TextStyle(fontSize: 13, color: Color(0xFF475569)),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Hệ thống sẽ tự tính phí (miễn phí nếu vé tháng còn hiệu lực, hoặc thu một lượt tiền mặt nếu vé lượt / vé hết hạn) và giải phóng ô đỗ.',
+                style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _error!,
+                  style:
+                      const TextStyle(color: Color(0xFFB91C1C), fontSize: 12),
+                ),
+              ],
+              const SizedBox(height: 16),
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                children: [
+                  TextButton(
+                    onPressed: _submitting ? null : () => Navigator.pop(context),
+                    child: const Text('Hủy'),
+                  ),
+                  FilledButton(
+                    onPressed: _submitting ? null : _submit,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFFB45309),
+                    ),
+                    child: Text(
+                      _submitting ? 'Đang xử lý...' : 'Xác nhận ra & Thu phí',
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
