@@ -1335,4 +1335,165 @@ void main() {
     expect(find.text('Tổng quan Vận hành Chung cư'), findsOneWidget);
     expect(find.text('Tổng số căn hộ'), findsOneWidget);
   });
+
+  testWidgets('Admin parking gate handles check-in and check-out with fee',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final sessions = <Map<String, dynamic>>[];
+
+    final mockClient = MockClient((request) async {
+      final path = request.url.path;
+
+      if (path.endsWith('/auth/login')) {
+        return http.Response(
+          jsonEncode({
+            'data': {
+              'accessToken': 'acc-1',
+              'refreshToken': 'ref-1',
+              'user': {
+                'id': '1',
+                'username': 'admin',
+                'displayName': 'Quản trị viên',
+                'role': 'ADMIN',
+              },
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/apartments')) {
+        return http.Response(
+          jsonEncode({'data': []}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/parking-registrations')) {
+        return http.Response(
+          jsonEncode({'data': []}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/parking-areas')) {
+        return http.Response(
+          jsonEncode({
+            'data': [
+              {
+                'id': '10',
+                'code': 'A1',
+                'name': 'Hầm B1 Ô tô',
+                'floor': 'B1',
+                'vehicleType': 'CAR',
+                'status': 'ACTIVE',
+                'capacity': 10,
+                'occupied': sessions.where((s) => s['exitTime'] == null).length,
+                'available':
+                    10 - sessions.where((s) => s['exitTime'] == null).length,
+              },
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/parking-sessions') && request.method == 'GET') {
+        return http.Response(
+          jsonEncode({'data': sessions}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/parking-sessions/check-in') &&
+          request.method == 'POST') {
+        final payload = jsonDecode(request.body) as Map<String, dynamic>;
+        final created = {
+          'id': '901',
+          'licensePlate': payload['licensePlate'],
+          'vehicleType': payload['vehicleType'] ?? 'CAR',
+          'areaId': '10',
+          'areaCode': 'A1',
+          'spaceCode': payload['spaceCode'],
+          'ticket': {'code': 'TRIP_CAR', 'name': 'Vé lượt ô tô'},
+          'monthlyPass': null,
+          'entryTime': '2026-12-09T11:00:00.000Z',
+          'exitTime': null,
+          'fee': null,
+          'collectedAmount': null,
+          'receiptNumber': null,
+        };
+        sessions.add(created);
+        return http.Response(
+          jsonEncode({'data': created}),
+          201,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/parking-sessions/901/check-out') &&
+          request.method == 'POST') {
+        final updated = {
+          ...sessions.first,
+          'exitTime': '2026-12-09T12:00:00.000Z',
+          'fee': '30000',
+          'collectedAmount': '30000',
+          'receiptNumber': 'PX-000001',
+        };
+        sessions[0] = updated;
+        return http.Response(
+          jsonEncode({'data': updated}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    final apiClient = ApiClient(
+      session: AuthSession(),
+      httpClient: mockClient,
+      baseUrl: 'http://127.0.0.1:3000/api/v1',
+    );
+
+    await tester.pumpWidget(BlueMoonApp(apiClient: apiClient));
+    await tester.enterText(find.byType(TextFormField).at(0), 'admin');
+    await tester.enterText(find.byType(TextFormField).at(1), 'secret123456');
+    await tester.tap(find.text('Đăng nhập'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Quản lý Gửi xe'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Khu đỗ & Lượt xe'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('A1 · Hầm B1 Ô tô'), findsOneWidget);
+    expect(find.text('Đang đỗ: 0/10 · Trống: 10'), findsOneWidget);
+
+    await tester.tap(find.text('Xe vào bãi'));
+    await tester.pumpAndSettle();
+
+    final plateField = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(plateField.first, '30B-123.45');
+    await tester.tap(find.text('Xác nhận vào bãi'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('30B-123.45 (CAR) · Khu A1'), findsOneWidget);
+    expect(find.text('Đang đỗ: 1/10 · Trống: 9'), findsOneWidget);
+    expect(find.text('Xe ra bãi'), findsOneWidget);
+
+    await tester.tap(find.text('Xe ra bãi'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Xác nhận ra & Thu phí'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Phí: 30000 đ · PX-000001'), findsOneWidget);
+    expect(find.text('Xe ra bãi'), findsNothing);
+  });
 }
