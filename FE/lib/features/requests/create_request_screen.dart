@@ -196,6 +196,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
                       ],
                       DropdownButtonFormField<String>(
                         initialValue: _selectedApartmentId,
+                        isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Căn hộ liên quan *',
                           border: OutlineInputBorder(),
@@ -222,6 +223,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
                       const SizedBox(height: 16),
                       DropdownButtonFormField<String>(
                         initialValue: _selectedApartmentId,
+                        isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Danh mục phản ánh *',
                           border: OutlineInputBorder(),
