@@ -146,7 +146,36 @@ Ví dụ response đăng nhập. Hai token bên dưới là giá trị minh họ
 
 - **Lỗi.** `401 UNAUTHORIZED` khi thiếu Bearer token, token hết hạn hoặc phiên đã bị thu hồi.
 
-## Tài khoản chủ nhà
+## Tài khoản
+
+### `GET /accounts`
+
+- **Quyền.** `ADMIN`, cần Bearer token.
+- **Request.** Không có body. Mỗi query parameter tùy chọn và chỉ được gửi một lần.
+
+| Query | Kiểu | Quy tắc |
+| --- | --- | --- |
+| `role` | Chuỗi | `ADMIN`, `HOMEOWNER`, `TECHNICIAN` hoặc `GUARD`. |
+| `status` | Chuỗi | `ACTIVE`, `LOCKED` hoặc `INACTIVE`. |
+| `q` | Chuỗi | Tìm một phần của username, tên hiển thị hoặc email, không phân biệt hoa thường. Bỏ khoảng trắng hai đầu và bỏ qua nếu rỗng. Tối đa 100 ký tự sau khi trim. |
+| `page` | Số nguyên | Bắt đầu từ `1`, mặc định `1`. |
+| `pageSize` | Số nguyên | Từ `1` đến `100`, mặc định `20`. |
+
+Ví dụ `GET /api/v1/accounts?role=HOMEOWNER&status=ACTIVE&q=lan&page=1&pageSize=20`.
+
+- **Response `200`.** `data` chỉ gồm `id` dạng chuỗi, `username`, `displayName`, `role` và `status`. Kết quả xếp theo `displayName`, sau đó theo ID số tăng dần. `meta.total` đếm mọi tài khoản khớp bộ lọc. Trang vượt kết quả trả `data: []` và vẫn trả `meta.total` của bộ lọc. Response có `Cache-Control: no-store`.
+
+<!-- example: GET /accounts response 200 -->
+```json
+{
+  "data": [
+    { "id": "5", "username": "lan", "displayName": "Lan", "role": "HOMEOWNER", "status": "ACTIVE" }
+  ],
+  "meta": { "page": 1, "pageSize": 20, "total": 1 }
+}
+```
+
+- **Lỗi.** `400 INVALID_INPUT` nếu bộ lọc không hợp lệ, tham số bị lặp, hoặc số dòng bỏ qua `(page - 1) * pageSize` vượt `2147483647`. `401 UNAUTHORIZED` khi thiếu token hoặc phiên hết hiệu lực. `403 FORBIDDEN` khi tài khoản có phiên hợp lệ và thiếu quyền `ADMIN`.
 
 ### `POST /accounts`
 

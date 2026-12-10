@@ -26,7 +26,13 @@ export async function startHarness() {
             signal: AbortSignal.timeout(10_000),
         });
         const payload = response.status === 204 ? {} : await response.json();
-        return { status: response.status, data: payload.data, error: payload.error };
+        return {
+            status: response.status,
+            data: payload.data,
+            error: payload.error,
+            meta: payload.meta,
+            headers: response.headers,
+        };
     }
 
     async function ok(status, method, path, options) {

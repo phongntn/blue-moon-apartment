@@ -507,6 +507,57 @@ paths:
                 "500": { $ref: "#/components/responses/InternalError" }
 
     /accounts:
+        get:
+            operationId: listAccounts
+            tags: [Accounts]
+            summary: Tra cứu tài khoản
+            description: >
+                Chỉ ADMIN được tra cứu. Bộ chọn người nhận căn dùng role=HOMEOWNER và status=ACTIVE.
+                Bộ lọc kết hợp với nhau. Kết quả xếp theo tên hiển thị, rồi theo ID số tăng dần.
+                Mỗi tham số chỉ được gửi một lần. Giá trị (page - 1) × pageSize tối đa 2147483647.
+            parameters:
+                - name: role
+                  in: query
+                  schema: { type: string, enum: [ADMIN, HOMEOWNER, TECHNICIAN, GUARD] }
+                  example: HOMEOWNER
+                - name: status
+                  in: query
+                  schema: { type: string, enum: [ACTIVE, LOCKED, INACTIVE] }
+                  example: ACTIVE
+                - name: q
+                  in: query
+                  description: >
+                      Tìm chuỗi con trong username, tên hiển thị hoặc email, không phân biệt hoa thường.
+                      Bỏ khoảng trắng hai đầu. Bỏ qua giá trị rỗng sau khi trim. Tối đa 100 ký tự sau khi trim.
+                  schema: { type: string }
+                  example: lan
+                - name: page
+                  in: query
+                  schema: { type: integer, minimum: 1, default: 1 }
+                - name: pageSize
+                  in: query
+                  schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+            responses:
+                "200":
+                    description: Danh sách theo bộ lọc. Trang nằm ngoài kết quả trả data rỗng.
+                    headers:
+                        Cache-Control:
+                            schema: { type: string, const: no-store }
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/AccountListResponse" }
+                            example:
+                                data:
+                                    - { id: "5", username: lan, displayName: Lan, role: HOMEOWNER, status: ACTIVE }
+                                meta: { page: 1, pageSize: 20, total: 1 }
+                "400":
+                    description: INVALID_INPUT. Bộ lọc hoặc phân trang sai định dạng hay vượt giới hạn.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
         post:
             operationId: createHomeownerAccount
             tags: [Accounts]
@@ -2395,6 +2446,33 @@ components:
                     minLength: 12
                     description: Tối đa 72 byte theo UTF-8.
                 phoneNumber: { type: string, minLength: 1, maxLength: 30, pattern: '\S' }
+
+        AccountListResponse:
+            type: object
+            required: [data, meta]
+            properties:
+                data:
+                    type: array
+                    items:
+                        type: object
+                        additionalProperties: false
+                        required: [id, username, displayName, role, status]
+                        properties:
+                            id: { $ref: "#/components/schemas/BlueMoonId" }
+                            username: { type: string }
+                            displayName: { type: string }
+                            role: { type: string, example: HOMEOWNER }
+                            status: { type: string, enum: [ACTIVE, LOCKED, INACTIVE] }
+                meta:
+                    type: object
+                    required: [page, pageSize, total]
+                    properties:
+                        page: { type: integer, minimum: 1 }
+                        pageSize: { type: integer, minimum: 1, maximum: 100 }
+                        total:
+                            type: integer
+                            minimum: 0
+                            description: Số tài khoản khớp bộ lọc trước khi phân trang.
 
         HomeownerAccountResponse:
             type: object

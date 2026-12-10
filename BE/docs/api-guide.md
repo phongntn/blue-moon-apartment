@@ -18,6 +18,7 @@ Các path trong bảng tính từ `/api/v1`.
 | `GET /apartments/{id}` | `ADMIN`, `HOMEOWNER` trong phạm vi căn được xem | `200`, trả chi tiết căn. |
 | `POST /apartments/{id}/ownership-assignments` | `ADMIN` | `201`, tạo lần gán chủ đầu tiên. |
 | `POST /apartments/{id}/ownership-transfers` | `ADMIN` | `201`, kết thúc lần gán đang hiệu lực và tạo lần gán mới. |
+| `GET /accounts` | `ADMIN` | `200`, tra cứu theo `role`, `status`, `q` và trả `meta` để phân trang. |
 | `POST /accounts` | `ADMIN` | `201`, tạo tài khoản `HOMEOWNER` ở trạng thái `ACTIVE`. |
 | `PATCH /accounts/{id}/status` | `ADMIN` | `200`, khóa tài khoản `HOMEOWNER`. Gửi lại khi đã khóa vẫn trả `200`. |
 | `GET /apartments/{apartmentId}/residencies` | `ADMIN`, `HOMEOWNER` có quyền hiện tại với căn | `200`, trả cư trú hiện tại hoặc lịch sử theo `scope`. |
@@ -100,7 +101,9 @@ Gửi `POST /auth/logout` với refresh token hiện tại, rồi xóa cả hai 
 
 ## Gán và chuyển chủ từ desktop
 
-Lấy `id` của căn từ API danh sách. `homeownerAccountId` là ID của tài khoản `HOMEOWNER` đang hoạt động. Với tài khoản mới, lấy ID từ `data.id` của `POST /accounts`. Khi dùng tài khoản seed, lấy ID từ `data.user.id` khi đăng nhập với tài khoản nhận căn. Bản hiện tại chưa có API tra danh sách tài khoản chủ nhà. Các ID dưới đây chỉ minh họa định dạng.
+Lấy `id` của căn từ API danh sách. Với Bearer token của `ADMIN`, gọi `GET /accounts?role=HOMEOWNER&status=ACTIVE&q=lan&page=1&pageSize=20` để tìm người nhận. Hiển thị `displayName` và `username` trong bộ chọn. Khi Admin chọn một người, dùng `data[].id` của người đó làm `homeownerAccountId`. Với tài khoản vừa tạo, có thể lấy ID trực tiếp từ `data.id` của `POST /accounts`. Các ID dưới đây chỉ minh họa định dạng.
+
+Đổi từ khóa thì quay về trang 1. Còn trang tiếp theo khi `meta.page * meta.pageSize < meta.total`. Xem các trường, mã lỗi và ví dụ response trong [API reference](api-reference.md#get-accounts).
 
 Với căn chưa có lịch sử gán chủ, gửi `POST /apartments/{id}/ownership-assignments`.
 
