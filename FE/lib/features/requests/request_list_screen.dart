@@ -251,31 +251,20 @@ class _RequestListScreenState extends State<RequestListScreen> {
                               children: [
                                 Row(
                                   children: [
-                                    Text(
-                                      item.requestNumber,
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                        color: Color(0xFF64748B),
-                                      ),
-                                    ),
-                                    if (item.apartmentNumber != null) ...[
-                                      const Text(
-                                        ' · ',
-                                        style: TextStyle(
-                                          color: Color(0xFF64748B),
-                                        ),
-                                      ),
-                                      Text(
-                                        'Căn ${item.apartmentNumber}',
+                                    Flexible(
+                                      child: Text(
+                                        '${item.requestNumber}'
+                                        '${item.apartmentNumber != null ? ' · Căn ${item.apartmentNumber}' : ''}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w600,
                                           color: Color(0xFF263852),
                                         ),
                                       ),
-                                    ],
-                                    const Spacer(),
+                                    ),
+                                    const SizedBox(width: 8),
                                     Container(
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 8,
@@ -318,14 +307,18 @@ class _RequestListScreenState extends State<RequestListScreen> {
                                       color: Color(0xFF64748B),
                                     ),
                                     const SizedBox(width: 4),
-                                    Text(
-                                      item.category.name,
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: Color(0xFF64748B),
+                                    Expanded(
+                                      child: Text(
+                                        item.category.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: Color(0xFF64748B),
+                                        ),
                                       ),
                                     ),
-                                    const Spacer(),
+                                    const SizedBox(width: 8),
                                     Text(
                                       _formatDate(item.submittedAt),
                                       style: const TextStyle(
