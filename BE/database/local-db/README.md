@@ -11,7 +11,7 @@ docker compose up -d --wait
 docker compose exec db psql -U blue_moon -d blue_moon
 ```
 
-Lần đầu trên volume trống, PostgreSQL chạy baseline → migration 002–012 theo thứ tự → `seed.sql`. Các lần khởi động sau dùng lại schema và dữ liệu trong volume. `docker compose down` giữ volume. PostgreSQL nghe trên `127.0.0.1:55432`. Nếu cổng đã được dùng, sao chép `.env.example` thành `.env` và sửa `BLUE_MOON_DB_PORT`.
+Lần đầu trên volume trống, PostgreSQL chạy baseline → migration 002–013 theo thứ tự → `seed.sql`. Các lần khởi động sau dùng lại schema và dữ liệu trong volume. `docker compose down` giữ volume. PostgreSQL nghe trên `127.0.0.1:55432`. Nếu cổng đã được dùng, sao chép `.env.example` thành `.env` và sửa `BLUE_MOON_DB_PORT`.
 
 Thêm `--profile app` trước `up` để chạy cả backend trong Docker. API mặc định nghe trên `127.0.0.1:3000` và kết nối PostgreSQL qua địa chỉ `db:5432` trong mạng Compose. Có thể đổi cổng API trên máy bằng `BLUE_MOON_API_PORT` trong `.env`.
 
@@ -61,7 +61,7 @@ psql "${BLUE_MOON_EMPTY_URL:?}" -X -c '\conninfo'
   set -euo pipefail
   psql_target=(psql "${BLUE_MOON_EMPTY_URL:?}" -X -v ON_ERROR_STOP=1)
   "${psql_target[@]}" -f ../blue_moon_postgresql.sql
-  for file in migrations/0{02..12}_*.sql; do
+  for file in migrations/0{02..13}_*.sql; do
     "${psql_target[@]}" -f "$file"
   done
 )
@@ -112,6 +112,7 @@ Ghi lại đường dẫn archive. Giữ backup ở nơi được phép lưu d�
 | 010 | Constraint trạng thái/loại thiết bị và trigger `facility_status_history_apply` |
 | 011 | Các cột loại xe/phí lượt, `uq_registration_active_vehicle` và `uq_pass_registration_month` |
 | 012 | Bảng `auth_session_used_refresh_token` lưu các hash refresh token đã đổi |
+| 013 | Trigger `apartment_status_history_apply` và partial unique index `uq_alert_payment_due_invoice` |
 
 ### Áp các migration còn thiếu
 
@@ -121,8 +122,8 @@ Ghi lại đường dẫn archive. Giữ backup ở nơi được phép lưu d�
 (
   set -euo pipefail
   psql_target=(psql "${BLUE_MOON_UPGRADE_URL:?}" -X -v ON_ERROR_STOP=1)
-  [[ "${BLUE_MOON_LAST_MIGRATION:?}" =~ ^(00[1-9]|01[012])$ ]]
-  for file in migrations/0{02..12}_*.sql; do
+  [[ "${BLUE_MOON_LAST_MIGRATION:?}" =~ ^(00[1-9]|01[0-3])$ ]]
+  for file in migrations/0{02..13}_*.sql; do
     name=${file##*/}
     number=${name%%_*}
     (( 10#$number > 10#$BLUE_MOON_LAST_MIGRATION )) || continue
@@ -144,10 +145,25 @@ Giữ bản sao và archive ở bước dừng. Với từng giao dịch, đối
 
 Mốc diễn tập F2 là `011`. Áp `012` của F3 trước khi khởi động bản backend này. Giữ backend cũ dừng trong lúc áp migration và cho đến lúc chạy backend mới để mọi lần refresh sau mốc chuyển đều ghi hash đã dùng. Migration sao chép hash liền trước mà mỗi phiên còn lưu. Các hash cũ hơn đã bị ghi đè trước mốc này không thể phục hồi.
 
+#### Điều kiện dừng trước 013
+
+Chạy truy vấn sau trên bản sao ở mốc `012` để tìm các hóa đơn có nhiều cảnh báo `PAYMENT_DUE`.
+
+```sql
+SELECT invoice_id, array_agg(alert_id ORDER BY alert_id) AS alert_ids
+FROM blue_moon.alert
+WHERE alert_type = 'PAYMENT_DUE'
+GROUP BY invoice_id
+HAVING count(*) > 1;
+```
+
+Nếu có kết quả, giữ bản sao ở mốc `012` để đối chiếu từng cảnh báo và các dòng `alert_recipient` liên quan. Chỉ tiếp tục sau khi chủ dữ liệu xác nhận cách xử lý trạng thái gửi và đã đọc của từng người nhận. Nếu áp `013` khi vẫn còn trùng, PostgreSQL rollback cả trigger và index trong migration này.
+
 ### Xác minh và khôi phục
 
 - Đối chiếu tài khoản, các lần gán chủ, cư trú, hóa đơn, giao dịch và phân bổ đã có. Kiểm tra cột `line_amount` sau 007 làm tròn đến đồng và đối chiếu thay đổi tổng hóa đơn với phân bổ đã ghi nhận nếu có dòng lẻ.
 - Xác nhận ràng buộc chứng từ (008), trạng thái đóng và dòng lịch sử phản ánh (009), trigger thiết bị (010), cùng ràng buộc xe, đăng ký đang hiệu lực và vé tháng (011).
 - Xác nhận mỗi hash liền trước còn lưu ở mốc `011` có một dòng tương ứng trong bảng lịch sử của `012` ngay sau migration.
+- Sau `013`, đối chiếu trạng thái căn hộ, lịch sử, cảnh báo và người nhận đã tồn tại. Trên database thử có seed, chạy [ca DB 04](../../test/db-04.sql) từ thư mục này bằng `psql "${BLUE_MOON_EMPTY_URL:?}" -X -v ON_ERROR_STOP=1 -f ../../test/db-04.sql` hoặc dùng `BLUE_MOON_UPGRADE_URL` cho bản sao thử. Ca kiểm tra cả hai loại đổi trạng thái, từ chối trạng thái cũ sai và cảnh báo trùng, rồi rollback dữ liệu kiểm thử. `npm test` cũng chạy ca này.
 - Nếu cần fixture riêng cho thử nghiệm sau migration cuối, chạy `psql "${BLUE_MOON_UPGRADE_URL:?}" -X -v ON_ERROR_STOP=1 -f seed.sql` một lần. Khởi động backend với URL của bản sao, gọi `GET /health` và thử đọc dữ liệu có sẵn. Sau 005, access token phát hành trước khi có claim `sid` cần được thay bằng phiên đăng nhập mới.
 - Khi migration thất bại, giữ backup và bản sao dừng để đối chiếu dữ liệu với thông báo PostgreSQL. Nếu cần quay về mốc sao lưu, phục hồi archive sang một database trống khác bằng `pg_restore --exit-on-error --no-owner --no-privileges` và kiểm tra lại dữ liệu trước khi trỏ backend vào đó.
