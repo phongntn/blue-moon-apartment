@@ -3,11 +3,16 @@ import { Prisma } from "../generated/prisma/client.ts";
 import {
     createHomeownerAccount,
     lockHomeownerAccount,
+    findAccounts,
 } from "../repositories/account.repository.ts";
 import { asObject, parseId, readText } from "../utils/inputs.ts";
 import type { UserProfile } from "./auth.service.ts";
 
 type ManagedAccount = Awaited<ReturnType<typeof createHomeownerAccount>>;
+
+const accountRoles = new Set(["ADMIN", "HOMEOWNER", "TECHNICIAN", "GUARD"]);
+
+const accountStatuses = new Set(["ACTIVE", "LOCKED", "INACTIVE"]);
 
 function toAccountData(account: ManagedAccount) {
     return {
@@ -32,10 +37,15 @@ export async function createAccount(user: UserProfile, body: unknown) {
     const phoneNumber = readText(input.phoneNumber, 30);
 
     if (
-        !username || username.length > 100 ||
+        !username ||
+        username.length > 100 ||
         !displayName ||
-        !email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
-        typeof password !== "string" || [...password].length < 12 || bcrypt.truncates(password) ||
+        !email ||
+        email.length > 254 ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+        typeof password !== "string" ||
+        [...password].length < 12 ||
+        bcrypt.truncates(password) ||
         (input.phoneNumber !== undefined && phoneNumber === null)
     ) {
         return { kind: "invalid-input" } as const;
@@ -53,25 +63,97 @@ export async function createAccount(user: UserProfile, body: unknown) {
         });
         return { kind: "created", data: toAccountData(account) } as const;
     } catch (error) {
-        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        if (
+            error instanceof Prisma.PrismaClientKnownRequestError &&
+            error.code === "P2002"
+        ) {
             return { kind: "duplicate" } as const;
         }
         throw error;
     }
 }
 
-export async function lockAccount(user: UserProfile, rawId: unknown, body: unknown) {
+export async function lockAccount(
+    user: UserProfile,
+    rawId: unknown,
+    body: unknown,
+) {
     if (user.role !== "ADMIN") return { kind: "forbidden" } as const;
 
     const accountId = parseId(rawId);
     const input = asObject(body);
-    if (accountId === null || !input || input.status !== "LOCKED" || Object.keys(input).length !== 1) {
+    if (
+        accountId === null ||
+        !input ||
+        input.status !== "LOCKED" ||
+        Object.keys(input).length !== 1
+    ) {
         return { kind: "invalid-input" } as const;
     }
 
     const account = await lockHomeownerAccount(accountId);
     if (!account) return { kind: "not-found" } as const;
-    if (account.status !== "LOCKED") return { kind: "status-conflict" } as const;
+    if (account.status !== "LOCKED")
+        return { kind: "status-conflict" } as const;
 
     return { kind: "ok", data: toAccountData(account) } as const;
+}
+
+function isOptionalCode(
+    value: unknown,
+    allowed: ReadonlySet<string>,
+): value is string | undefined {
+    return (
+        value === undefined || (typeof value === "string" && allowed.has(value))
+    );
+}
+
+function readPositiveInteger(value: unknown, fallback: number) {
+    if (value === undefined) return fallback;
+    if (typeof value !== "string" || !/^[1-9]\d*$/.test(value)) return null;
+
+    const parsed = Number(value);
+    return Number.isSafeInteger(parsed) ? parsed : null;
+}
+
+export async function listAccounts(
+    user: UserProfile,
+    query: Record<string, unknown>,
+) {
+    if (user.role !== "ADMIN") return { kind: "forbidden" } as const;
+
+    const { role, status, q } = query;
+    const page = readPositiveInteger(query.page, 1);
+    const pageSize = readPositiveInteger(query.pageSize, 20);
+
+    if (
+        !isOptionalCode(role, accountRoles) ||
+        !isOptionalCode(status, accountStatuses) ||
+        (q !== undefined && typeof q !== "string") ||
+        page === null ||
+        pageSize === null ||
+        pageSize > 100
+    ) {
+        return { kind: "invalid-input" } as const;
+    }
+
+    const search = typeof q === "string" ? q.trim() : "";
+    const skip = (page - 1) * pageSize;
+    if ([...search].length > 100 || search.includes("\0") || skip > 2_147_483_647) {
+        return { kind: "invalid-input" } as const;
+    }
+
+    const [accounts, total] = await findAccounts({
+        role,
+        status,
+        q: search,
+        skip,
+        take: pageSize,
+    });
+
+    return {
+        kind: "ok",
+        data: accounts.map(toAccountData),
+        meta: { page, pageSize, total },
+    } as const;
 }
