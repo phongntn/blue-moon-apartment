@@ -6,6 +6,7 @@ import '../apartments/apartment_detail_screen.dart';
 import '../apartments/apartment_models.dart';
 import '../auth/login_screen.dart';
 import '../billing/billing_tab.dart';
+import '../parking/parking_screen.dart';
 import '../requests/request_list_screen.dart';
 
 class ResidentHomeScreen extends StatefulWidget {
@@ -257,9 +258,19 @@ class _ResidentHomeScreenState extends State<ResidentHomeScreen> {
                 icon: Icons.people_outline,
                 label: 'Nhân khẩu',
               ),
-              const _UtilityTile(
+              _UtilityTile(
                 icon: Icons.directions_car_outlined,
                 label: 'Đỗ xe',
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => ParkingScreen(
+                        apiClient: widget.apiClient,
+                        apartments: _apartments,
+                      ),
+                    ),
+                  );
+                },
               ),
               _UtilityTile(
                 icon: Icons.receipt_outlined,
