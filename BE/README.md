@@ -169,7 +169,7 @@ Sau khi cài dependency và tạo Prisma Client như trên, chạy cả khối l
 )
 ```
 
-Test gửi request HTTP đến Express trên cổng loopback tự chọn. Các nhóm phiên, tra cứu tài khoản, gán/chuyển chủ, hóa đơn và quyền thanh toán/phản ánh dùng fixture riêng. Nếu chạy các lệnh npm riêng với PostgreSQL thử đã có, đặt `TEST_DATABASE_URL` trong cùng terminal. `DATABASE_URL` dùng cho Prisma generate và backend. `TEST_DATABASE_URL` phải trỏ tới database PostgreSQL local tên `blue_moon_test` hoặc `blue_moon_test_*`. Chỉ chạy `test:db:init` khi database còn trống. `npm test` có thể chạy lại trên database thử đã khởi tạo. Để chỉ chạy BE17 trong cùng môi trường thử, dùng `node --test test/accounts.test.mjs`.
+Các ca API gửi request HTTP đến Express trên cổng loopback tự chọn. Các nhóm phiên, tra cứu tài khoản, gán/chuyển chủ, hóa đơn và quyền thanh toán/phản ánh dùng fixture riêng. Ca DB 04 chạy SQL trực tiếp với PostgreSQL và rollback dữ liệu kiểm thử. Nếu chạy các lệnh npm riêng với PostgreSQL thử đã có, đặt `TEST_DATABASE_URL` trong cùng terminal. `DATABASE_URL` dùng cho Prisma generate và backend. `TEST_DATABASE_URL` phải trỏ tới database PostgreSQL local tên `blue_moon_test` hoặc `blue_moon_test_*`. Chỉ chạy `test:db:init` khi database còn trống. `npm test` có thể chạy lại trên database thử đã khởi tạo. Để chạy riêng BE17, dùng `node --test test/accounts.test.mjs`. Để chạy riêng DB 04, dùng `node --test test/db-04.test.mjs`.
 
 [Backend CI](../.github/workflows/ci.yml) kiểm tra install, generate, typecheck, hồi quy trên PostgreSQL mới và Docker build trên Ubuntu. Job Windows chạy install, generate và typecheck với cùng phiên bản Node.js. Để chạy hồi quy trên máy Windows, dùng khối PowerShell ở trên với Docker Desktop.
 
