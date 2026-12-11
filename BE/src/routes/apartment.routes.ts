@@ -4,6 +4,8 @@ import {
     listApartmentsController,
     assignInitialOwnerController,
     transferApartmentOwnerController,
+    updateApartmentStatusController,
+    getApartmentStatusHistoryController,
 } from "../controllers/apartment.controller.ts";
 
 import { disableCaching } from "../middleware/disable-caching.ts";
@@ -43,5 +45,19 @@ export function createApartmentRouter(authService: AuthService) {
         transferApartmentOwnerController,
     );
 
+    router.post(
+        "/apartments/:id/status",
+        disableCaching,
+        requireAuth,
+        express.json({ limit: "8kb" }),
+        updateApartmentStatusController,
+    );
+
+    router.get(
+        "/apartments/:id/status-history",
+        disableCaching,
+        requireAuth,
+        getApartmentStatusHistoryController,
+    );
     return router;
 }

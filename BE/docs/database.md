@@ -18,10 +18,11 @@ Blue Moon dùng PostgreSQL 18. Tên database local và schema ứng dụng đề
 | [Migration 010](../database/local-db/migrations/010_facility_status.sql) | Giới hạn trạng thái và loại thiết bị; trigger ghi trạng thái hiện tại theo dòng lịch sử mới. |
 | [Migration 011](../database/local-db/migrations/011_parking.sql) | Loại xe cho xe và khu đỗ; phí lượt ở loại vé; một đăng ký đang hiệu lực mỗi xe; một vé tháng mỗi tháng. |
 | [Migration 012](../database/local-db/migrations/012_auth_session_used_refresh_token.sql) | Lưu mọi hash refresh token đã đổi từ lúc nâng cấp và chép hash liền trước còn lưu của phiên cũ. |
+| [Migration 013](../database/local-db/migrations/013_apartment_status_alerts.sql) | Đồng bộ trạng thái căn hộ khi ghi lịch sử và giới hạn mỗi hóa đơn có tối đa một cảnh báo `PAYMENT_DUE`. |
 | [Seed](../database/local-db/seed.sql) | Tạo tài khoản, căn hộ, gán chủ và cư trú mẫu để kiểm tra. |
 | [Prisma schema](../prisma/schema.prisma) | Ánh xạ các bảng để code TypeScript truy vấn qua Prisma Client. |
 
-Khi tạo một volume trống, Docker Compose chạy baseline → migration 002–012 theo thứ tự → seed. Khi khởi động lại volume đã có dữ liệu, PostgreSQL dùng schema hiện có. `npm run prisma:generate` tạo client TypeScript từ `prisma/schema.prisma`. Thay đổi cấu trúc PostgreSQL được áp bằng SQL. [Cấu hình Compose](../database/local-db/compose.yaml) · [Cấu hình Prisma](../prisma.config.ts)
+Khi tạo một volume trống, Docker Compose chạy baseline → migration 002–013 theo thứ tự → seed. Khi khởi động lại volume đã có dữ liệu, PostgreSQL dùng schema hiện có. `npm run prisma:generate` tạo client TypeScript từ `prisma/schema.prisma`. Thay đổi cấu trúc PostgreSQL được áp bằng SQL. [Cấu hình Compose](../database/local-db/compose.yaml) · [Cấu hình Prisma](../prisma.config.ts)
 
 Khi thêm một migration, cập nhật thứ tự khởi tạo trong Compose cho môi trường mới. Với volume đang dùng, sao lưu, xác nhận migration nào đã áp và chạy riêng migration còn thiếu trên từng môi trường. Kiểm tra cả trường hợp dựng mới và nâng schema từ dữ liệu đã có.
 
@@ -31,6 +32,7 @@ Khi thêm một migration, cập nhật thứ tự khởi tạo trong Compose ch
 | --- | --- |
 | `user_account`, `role` | Tài khoản đăng nhập và role được gán. |
 | `apartment` | Thông tin căn hộ, gồm mã căn, diện tích, tầng và trạng thái. |
+| `apartment_status_history` | Các lần đổi trạng thái mua bán hoặc bàn giao, kèm trạng thái cũ, trạng thái mới và tài khoản thao tác. |
 | `ownership_assignment` | Lịch sử tài khoản chủ nhà theo căn hộ, kèm mốc hiệu lực, lý do và tài khoản thao tác. |
 | `resident`, `residency` | Hồ sơ cư dân và các lần cư trú tại căn hộ. |
 | `fee_type`, `fee_rate` | Loại phí và lịch sử đơn giá theo khoảng `[effective_from, effective_until)`. |
@@ -41,6 +43,8 @@ Khi thêm một migration, cập nhật thứ tự khởi tạo trong Compose ch
 Một tài khoản chủ nhà có thể quản lý nhiều căn. Tại một thời điểm, mỗi căn có tối đa một lần gán chủ hiệu lực. Mỗi khoảng dùng quy ước `[effective_from, effective_until)`, nghĩa là có hiệu lực từ mốc bắt đầu cho tới trước mốc kết thúc. `effective_until = NULL` là khoảng chưa có ngày kết thúc. Database cho phép hai lần gán liền kề dùng cùng một mốc chuyển giao.
 
 Khi gán hoặc chuyển chủ, backend khóa hàng `apartment` tương ứng trong transaction. Chuyển chủ so sánh `expectedAssignmentId` với lần gán hiện tại, rồi dùng cùng một thời điểm để đóng lần gán cũ và tạo lần gán mới. Cư dân và lịch sử cư trú giữ nguyên. API căn hộ tính quyền từ lần gán hiệu lực của tài khoản hiện tại. [Transaction gán và chuyển chủ](../src/repositories/ownership.repository.ts)
+
+Khi chèn một dòng `apartment_status_history`, trigger khóa căn hộ, kiểm tra `previous_status` và cập nhật đúng cột `sale_status` hoặc `handover_status` trong cùng transaction. Trạng thái cũ sai khiến PostgreSQL từ chối dòng lịch sử với SQLSTATE `23514`. [Migration 013](../database/local-db/migrations/013_apartment_status_alerts.sql)
 
 `resident` là hồ sơ của một người. `residency` giữ từng khoảng `[move_in_date, move_out_date)`. Ngày ra là ngày đầu tiên người đó không còn ở căn, và `NULL` biểu thị chưa ghi nhận ngày ra. Một người có thể ra khỏi căn cũ và vào căn mới cùng ngày. `uq_residency_open` giới hạn một khoảng chưa kết thúc còn migration 004 dùng `EXCLUDE USING gist` để kiểm tra mọi cặp khoảng cho cùng `resident_id`. Khi chủ nhà đọc lịch sử, API chỉ hiện hồ sơ cư dân trên những dòng cư trú đang hiệu lực. [Transaction cư trú](../src/repositories/residency.repository.ts)
 
@@ -64,7 +68,9 @@ Mỗi `payment` có một hoặc nhiều `payment_allocation`, mỗi dòng trả
 
 Phản ánh nằm ở `service_request`; mỗi thao tác thêm một dòng `request_history` với `action_type` là `SUBMITTED`, `STATUS_CHANGED` hoặc `REPLIED`. `current_status` luôn bằng `new_status` của dòng đổi trạng thái gần nhất vì cả hai được ghi trong cùng transaction sau khi khóa phản ánh. `closed_at` có giá trị đúng khi trạng thái là kết thúc. [Transaction phản ánh](../src/repositories/service-request.repository.ts)
 
-Thông báo dùng `announcement` với `audience`. Khi `audience = 'APARTMENTS'`, các căn nhận nằm ở `announcement_apartment`. Quyền xem tính theo căn đang sở hữu tại lúc đọc. `announcement_read` giữ lần đọc đầu của từng tài khoản. Bảng `alert` và `alert_recipient` dành cho cảnh báo hệ thống (đến hạn thanh toán, sự cố thiết bị, cháy) và chưa dùng ở đây. [Truy vấn thông báo](../src/repositories/announcement.repository.ts)
+Thông báo dùng `announcement` với `audience`. Khi `audience = 'APARTMENTS'`, các căn nhận nằm ở `announcement_apartment`. Quyền xem tính theo căn đang sở hữu tại lúc đọc. `announcement_read` giữ lần đọc đầu của từng tài khoản. [Truy vấn thông báo](../src/repositories/announcement.repository.ts)
+
+Mỗi hóa đơn có tối đa một cảnh báo `PAYMENT_DUE` trong `alert`. Một cảnh báo có thể có nhiều người nhận, mỗi tài khoản có một dòng `alert_recipient` để ghi trạng thái gửi và mốc đọc riêng. [Migration 013](../database/local-db/migrations/013_apartment_status_alerts.sql)
 
 ## Thiết bị
 
