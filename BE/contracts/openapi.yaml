@@ -506,6 +506,106 @@ paths:
                             schema: { $ref: "#/components/schemas/Error" }
                 "500": { $ref: "#/components/responses/InternalError" }
 
+    /apartments/{id}/status:
+        post:
+            operationId: updateApartmentStatus
+            tags: [Apartments]
+            summary: Cập nhật trạng thái mua bán hoặc bàn giao
+            description: >-
+                Chỉ ADMIN được cập nhật. Gửi đúng một trạng thái mới và trường expected
+                với giá trị đang hiển thị từ API chi tiết căn hộ. Mỗi lần cập nhật thành công
+                tạo một dòng lịch sử. Khi nhận STATUS_CHANGED, tải lại chi tiết căn trước khi thử lại.
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema: { $ref: "#/components/schemas/ApartmentStatusUpdateInput" }
+                        examples:
+                            sale: { value: { saleStatus: SOLD, expected: UNSOLD } }
+                            handover: { value: { handoverStatus: HANDED_OVER, expected: NOT_HANDED_OVER } }
+            responses:
+                "200":
+                    description: Trạng thái hiện tại của căn và dòng lịch sử vừa ghi.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: object
+                                        required: [id, saleStatus, handoverStatus, change]
+                                        properties:
+                                            id: { $ref: "#/components/schemas/BlueMoonId" }
+                                            saleStatus: { $ref: "#/components/schemas/ApartmentSaleStatus" }
+                                            handoverStatus: { $ref: "#/components/schemas/ApartmentHandoverStatus" }
+                                            change: { $ref: "#/components/schemas/ApartmentStatusHistoryEntry" }
+                "400":
+                    description: INVALID_APARTMENT_ID, INVALID_INPUT hoặc INVALID_JSON.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: APARTMENT_NOT_FOUND. Căn hộ không tồn tại.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "409":
+                    description: >-
+                        STATUS_CHANGED khi expected khác trạng thái hiện tại.
+                        SAME_STATUS khi expected khớp nhưng trạng thái mới trùng trạng thái hiện tại.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "413": { $ref: "#/components/responses/PayloadTooLarge" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /apartments/{id}/status-history:
+        get:
+            operationId: getApartmentStatusHistory
+            tags: [Apartments]
+            summary: Xem lịch sử trạng thái mua bán và bàn giao
+            description: >-
+                ADMIN xem được mọi căn. HOMEOWNER xem được lịch sử của căn đang được gán cho mình,
+                kể cả các thay đổi trước khi được gán. Kết quả xếp theo ID lịch sử giảm dần.
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            responses:
+                "200":
+                    description: Lịch sử hiện có. Trả danh sách rỗng nếu căn chưa có lịch sử.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/ApartmentStatusHistoryEntry" }
+                "400":
+                    description: INVALID_APARTMENT_ID.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: APARTMENT_NOT_FOUND. Căn hộ không tồn tại hoặc nằm ngoài phạm vi được xem.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
     /accounts:
         get:
             operationId: listAccounts
@@ -2401,6 +2501,39 @@ components:
                           properties:
                               assignmentId: { type: string }
                               homeownerAccountId: { type: string }
+
+        ApartmentSaleStatus:
+            type: string
+            enum: [UNSOLD, SOLD]
+
+        ApartmentHandoverStatus:
+            type: string
+            enum: [NOT_HANDED_OVER, HANDED_OVER]
+
+        ApartmentStatusUpdateInput:
+            oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [saleStatus, expected]
+                  properties:
+                      saleStatus: { $ref: "#/components/schemas/ApartmentSaleStatus" }
+                      expected: { $ref: "#/components/schemas/ApartmentSaleStatus" }
+                - type: object
+                  additionalProperties: false
+                  required: [handoverStatus, expected]
+                  properties:
+                      handoverStatus: { $ref: "#/components/schemas/ApartmentHandoverStatus" }
+                      expected: { $ref: "#/components/schemas/ApartmentHandoverStatus" }
+
+        ApartmentStatusHistoryEntry:
+            type: object
+            required: [id, changeType, previousStatus, newStatus, changedAt]
+            properties:
+                id: { $ref: "#/components/schemas/BlueMoonId" }
+                changeType: { type: string, enum: [SALE_STATUS, HANDOVER_STATUS] }
+                previousStatus: { type: [string, "null"] }
+                newStatus: { type: string }
+                changedAt: { type: string, format: date-time }
 
         InitialOwnershipAssignment:
             type: object
