@@ -3,24 +3,25 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:blue_moon_apt/core/api_client.dart';
 import 'package:blue_moon_apt/core/auth_session.dart';
 import 'package:blue_moon_apt/features/apartments/apartment_models.dart';
 import 'package:blue_moon_apt/features/parking/parking_screen.dart';
 
-ApiClient _loggedInClient(MockClient mockClient) {
-  final session = AuthSession()
-    ..save(
-      token: 'acc-1',
-      refresh: 'ref-1',
-      currentUser: AuthUser(
-        id: '2',
-        username: 'hung',
-        displayName: 'Nguyễn Văn Hùng',
-        role: 'HOMEOWNER',
-      ),
-    );
+Future<ApiClient> _loggedInClient(MockClient mockClient) async {
+  final session = AuthSession();
+  await session.save(
+    token: 'acc-1',
+    refresh: 'ref-1',
+    currentUser: AuthUser(
+      id: '2',
+      username: 'hung',
+      displayName: 'Nguyễn Văn Hùng',
+      role: 'HOMEOWNER',
+    ),
+  );
   return ApiClient(
     session: session,
     httpClient: mockClient,
@@ -66,9 +67,18 @@ Map<String, dynamic> _parkingRegistrationJson({
 }
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   testWidgets(
     'Parking flow: displays registrations with monthly pass, parking areas, and creates registration',
     (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
       final registrations = List.of([
         _parkingRegistrationJson(
           id: '1',
@@ -81,8 +91,8 @@ void main() {
             {
               'id': '50',
               'passNumber': 'VT-202612-001',
-              'validFrom': '2026-12-01',
-              'validUntil': '2026-12-31',
+              'validFrom': '2026-11-30T17:00:00.000Z',
+              'validUntil': '2026-12-30T17:00:00.000Z',
               'status': 'ACTIVE',
             },
           ],
@@ -151,20 +161,22 @@ void main() {
         return http.Response('{}', 404);
       });
 
+      final apiClient = await _loggedInClient(mockClient);
+
       await tester.pumpWidget(
         MaterialApp(
           home: ParkingScreen(
-            apiClient: _loggedInClient(mockClient),
+            apiClient: apiClient,
             apartments: _sampleApartments(),
           ),
         ),
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('29A12345'), findsOneWidget);
+      expect(find.textContaining('29A12345'), findsOneWidget);
       expect(find.text('Đã duyệt'), findsOneWidget);
       expect(
-        find.text('VT-202612-001 (2026-12-01 → 2026-12-31)'),
+        find.text('VT-202612-001 (01/12/2026 → 31/12/2026)'),
         findsOneWidget,
       );
 
@@ -199,9 +211,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(submittedPayload?['licensePlate'], '30a-888.99');
+      expect(submittedPayload?['licensePlate'], '30A-888.99');
       expect(submittedPayload?['vehicleType'], 'MOTORBIKE');
-      expect(find.text('30A88899'), findsOneWidget);
+      expect(find.textContaining('30A88899'), findsOneWidget);
       expect(find.text('Chờ duyệt'), findsOneWidget);
     },
   );

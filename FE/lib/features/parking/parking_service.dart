@@ -40,7 +40,7 @@ class ParkingService {
       '/parking-registrations',
       body: {
         'apartmentId': apartmentId,
-        'licensePlate': licensePlate.trim(),
+        'licensePlate': licensePlate.trim().toUpperCase(),
         'vehicleType': vehicleType,
         'requestedStartDate': requestedStartDate,
         'brand': (trimmedBrand == null || trimmedBrand.isEmpty)
@@ -51,6 +51,7 @@ class ParkingService {
             : trimmedColor,
       },
     );
+
     final data = res['data'] as Map<String, dynamic>?;
     if (data == null) {
       throw ApiException(

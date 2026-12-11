@@ -232,7 +232,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Đèn hành lang tầng 1 nhấp nháy'), findsOneWidget);
-      expect(find.text('PA-000011'), findsOneWidget);
+      expect(find.textContaining('PA-000011 ·'), findsOneWidget);
 
       await tester.tap(find.text('Đèn hành lang tầng 1 nhấp nháy'));
       await tester.pumpAndSettle();

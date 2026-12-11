@@ -1,22 +1,29 @@
 class ApartmentSummary {
   final String id;
   final String apartmentNumber;
-  final int floorNumber;
-  final String area;
+  final String? building;
+  final int? floorNumber;
+  final String? area;
 
   ApartmentSummary({
     required this.id,
     required this.apartmentNumber,
-    required this.floorNumber,
-    required this.area,
+    this.building,
+    this.floorNumber,
+    this.area,
   });
 
   factory ApartmentSummary.fromJson(Map<String, dynamic> json) {
+    final rawFloor = json['floorNumber'] ?? json['floor'];
+    final rawArea = json['area'] ?? json['areaSqm'];
     return ApartmentSummary(
       id: json['id'].toString(),
-      apartmentNumber: json['apartmentNumber'] as String,
-      floorNumber: (json['floorNumber'] as num).toInt(),
-      area: json['area'].toString(),
+      apartmentNumber: (json['apartmentNumber'] ?? '').toString(),
+      building: json['building'] as String?,
+      floorNumber: rawFloor is num
+          ? rawFloor.toInt()
+          : int.tryParse(rawFloor?.toString() ?? ''),
+      area: rawArea?.toString(),
     );
   }
 }
@@ -29,22 +36,31 @@ class ApartmentDetail extends ApartmentSummary {
   ApartmentDetail({
     required super.id,
     required super.apartmentNumber,
-    required super.floorNumber,
-    required super.area,
+    super.building,
+    required int super.floorNumber,
+    required String super.area,
     required this.bedroomCount,
     required this.saleStatus,
     required this.handoverStatus,
   });
 
+  String get handoverStatusLabel => formatHandoverStatus(handoverStatus);
+  String get saleStatusLabel => formatSaleStatus(saleStatus);
+
   factory ApartmentDetail.fromJson(Map<String, dynamic> json) {
+    final rawFloor = json['floorNumber'] ?? json['floor'] ?? 0;
+    final rawArea = json['area'] ?? json['areaSqm'] ?? '0';
     return ApartmentDetail(
       id: json['id'].toString(),
-      apartmentNumber: json['apartmentNumber'] as String,
-      floorNumber: (json['floorNumber'] as num).toInt(),
-      area: json['area'].toString(),
+      apartmentNumber: (json['apartmentNumber'] ?? '').toString(),
+      building: json['building'] as String?,
+      floorNumber: rawFloor is num
+          ? rawFloor.toInt()
+          : (int.tryParse(rawFloor.toString()) ?? 0),
+      area: rawArea.toString(),
       bedroomCount: (json['bedroomCount'] as num?)?.toInt(),
-      saleStatus: json['saleStatus'] as String,
-      handoverStatus: json['handoverStatus'] as String,
+      saleStatus: (json['saleStatus'] as String?) ?? 'UNSOLD',
+      handoverStatus: (json['handoverStatus'] as String?) ?? 'NOT_HANDED_OVER',
     );
   }
 }
@@ -53,18 +69,27 @@ class Resident {
   final String id;
   final String fullName;
   final String? phoneNumber;
+  final String? citizenId;
+  final String? dateOfBirth;
+  final String? gender;
 
   Resident({
     required this.id,
     required this.fullName,
     required this.phoneNumber,
+    this.citizenId,
+    this.dateOfBirth,
+    this.gender,
   });
 
   factory Resident.fromJson(Map<String, dynamic> json) {
     return Resident(
       id: json['id'].toString(),
-      fullName: json['fullName'] as String,
+      fullName: (json['fullName'] as String?) ?? '',
       phoneNumber: json['phoneNumber'] as String?,
+      citizenId: json['citizenId'] as String?,
+      dateOfBirth: json['dateOfBirth'] as String?,
+      gender: json['gender'] as String?,
     );
   }
 }
@@ -88,15 +113,52 @@ class ResidencyItem {
 
   bool get isCurrent => moveOutDate == null;
 
+  String get residencyTypeLabel => formatResidencyType(residencyType);
+
   factory ResidencyItem.fromJson(Map<String, dynamic> json) {
     final residentJson = json['resident'] as Map<String, dynamic>?;
     return ResidencyItem(
       id: json['id'].toString(),
       apartmentId: json['apartmentId'].toString(),
-      moveInDate: json['moveInDate'] as String,
+      moveInDate: (json['moveInDate'] as String?) ?? '',
       moveOutDate: json['moveOutDate'] as String?,
-      residencyType: json['residencyType'] as String,
+      residencyType: (json['residencyType'] as String?) ?? '',
       resident: residentJson == null ? null : Resident.fromJson(residentJson),
     );
+  }
+}
+
+String formatResidencyType(String type) {
+  switch (type) {
+    case 'OWNER':
+      return 'Chủ hộ';
+    case 'FAMILY_MEMBER':
+      return 'Thành viên gia đình';
+    case 'TENANT':
+      return 'Khách thuê';
+    default:
+      return type;
+  }
+}
+
+String formatHandoverStatus(String status) {
+  switch (status) {
+    case 'HANDED_OVER':
+      return 'Đã bàn giao';
+    case 'NOT_HANDED_OVER':
+      return 'Chưa bàn giao';
+    default:
+      return status;
+  }
+}
+
+String formatSaleStatus(String status) {
+  switch (status) {
+    case 'SOLD':
+      return 'Đã bán';
+    case 'UNSOLD':
+      return 'Chưa bán';
+    default:
+      return status;
   }
 }

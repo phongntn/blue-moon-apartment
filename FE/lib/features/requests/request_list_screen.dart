@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import '../../core/api_client.dart';
+import '../../core/date_formatters.dart';
 import '../apartments/apartment_models.dart';
 import 'create_request_screen.dart';
+import 'request_badges.dart';
 import 'request_detail_screen.dart';
 import 'request_models.dart';
 import 'request_service.dart';
@@ -98,29 +100,6 @@ class _RequestListScreenState extends State<RequestListScreen> {
     );
     if (changed == true) {
       _loadRequests();
-    }
-  }
-
-  String _formatDate(DateTime dt) {
-    final local = dt.toLocal();
-    final d = local.day.toString().padLeft(2, '0');
-    final m = local.month.toString().padLeft(2, '0');
-    final y = local.year;
-    return '$d/$m/$y';
-  }
-
-  (Color, Color) _statusBadgeStyle(String status) {
-    switch (status) {
-      case 'NEW':
-        return (const Color(0xFF1D4ED8), const Color(0xFFDBEAFE));
-      case 'IN_PROGRESS':
-        return (const Color(0xFFB45309), const Color(0xFFFEF3C7));
-      case 'RESOLVED':
-        return (const Color(0xFF15803D), const Color(0xFFDCFCE7));
-      case 'REJECTED':
-        return (const Color(0xFFB91C1C), const Color(0xFFFEE2E2));
-      default:
-        return (const Color(0xFF475569), const Color(0xFFF1F5F9));
     }
   }
 
@@ -233,7 +212,6 @@ class _RequestListScreenState extends State<RequestListScreen> {
                       separatorBuilder: (_, __) => const SizedBox(height: 10),
                       itemBuilder: (context, index) {
                         final item = _requests[index];
-                        final badge = _statusBadgeStyle(item.status);
                         return InkWell(
                           borderRadius: BorderRadius.circular(12),
                           onTap: () => _openDetailScreen(item),
@@ -265,25 +243,9 @@ class _RequestListScreenState extends State<RequestListScreen> {
                                       ),
                                     ),
                                     const SizedBox(width: 8),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 3,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: badge.$2,
-                                        borderRadius: BorderRadius.circular(
-                                          999,
-                                        ),
-                                      ),
-                                      child: Text(
-                                        item.statusLabel,
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600,
-                                          color: badge.$1,
-                                        ),
-                                      ),
+                                    RequestStatusBadge(
+                                      status: item.status,
+                                      label: item.statusLabel,
                                     ),
                                   ],
                                 ),
@@ -320,7 +282,7 @@ class _RequestListScreenState extends State<RequestListScreen> {
                                     ),
                                     const SizedBox(width: 8),
                                     Text(
-                                      _formatDate(item.submittedAt),
+                                      formatDate(item.submittedAt),
                                       style: const TextStyle(
                                         fontSize: 12,
                                         color: Color(0xFF64748B),

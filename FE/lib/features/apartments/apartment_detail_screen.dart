@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import '../../core/api_client.dart';
+import '../../core/date_formatters.dart';
+import '../../core/widgets/segmented_tab_bar.dart';
 import 'apartment_models.dart';
+import 'apartment_service.dart';
 
 class ApartmentDetailScreen extends StatefulWidget {
   final ApiClient apiClient;
@@ -19,6 +22,7 @@ class ApartmentDetailScreen extends StatefulWidget {
 }
 
 class _ApartmentDetailScreenState extends State<ApartmentDetailScreen> {
+  late final ApartmentService _apartmentService;
   bool _loading = true;
   bool _showHistory = false;
   String? _error;
@@ -30,6 +34,7 @@ class _ApartmentDetailScreenState extends State<ApartmentDetailScreen> {
   @override
   void initState() {
     super.initState();
+    _apartmentService = ApartmentService(widget.apiClient);
     _loadData();
   }
 
@@ -43,24 +48,18 @@ class _ApartmentDetailScreenState extends State<ApartmentDetailScreen> {
     try {
       final scope = _showHistory ? 'all' : 'current';
       final results = await Future.wait([
-        widget.apiClient.get('/apartments/${widget.apartmentId}'),
-        widget.apiClient
-            .get('/apartments/${widget.apartmentId}/residencies?scope=$scope'),
+        _apartmentService.getApartmentDetail(widget.apartmentId),
+        _apartmentService.getResidencies(widget.apartmentId, scope: scope),
       ]);
-
-      final detailJson = results[0]['data'] as Map<String, dynamic>;
-      final residencyRaw = (results[1]['data'] as List<dynamic>?) ?? const [];
 
       if (!mounted) return;
       setState(() {
-        _detail = ApartmentDetail.fromJson(detailJson);
-        _residencies = residencyRaw
-            .map((e) => ResidencyItem.fromJson(e as Map<String, dynamic>))
-            .toList();
+        _detail = results[0] as ApartmentDetail;
+        _residencies = results[1] as List<ResidencyItem>;
       });
     } on ApiException catch (e) {
       if (!mounted) return;
-      if (e.statusCode == 404 || e.statusCode == 403) {
+      if (e.statusCode == 404) {
         setState(() {
           _accessRevoked = true;
           _error = 'Bạn không còn quyền xem căn hộ này.';
@@ -85,7 +84,7 @@ class _ApartmentDetailScreenState extends State<ApartmentDetailScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (_) => _EditResidentSheet(
-        apiClient: widget.apiClient,
+        apartmentService: _apartmentService,
         apartmentId: widget.apartmentId,
         resident: resident,
       ),
@@ -108,30 +107,30 @@ class _ApartmentDetailScreenState extends State<ApartmentDetailScreen> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? _buildErrorView()
-              : RefreshIndicator(
-                  onRefresh: _loadData,
-                  child: ListView(
-                    padding: const EdgeInsets.all(20),
-                    children: [
-                      if (_detail != null) _buildInfoCard(_detail!),
-                      const SizedBox(height: 16),
-                      _buildSegmentedTabs(),
-                      const SizedBox(height: 14),
-                      if (_residencies.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 28),
-                          child: Text(
-                            'Chưa có dữ liệu cư trú.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: Color(0xFF64748B)),
-                          ),
-                        )
-                      else
-                        ..._residencies.map(_buildResidencyCard),
-                    ],
-                  ),
-                ),
+          ? _buildErrorView()
+          : RefreshIndicator(
+              onRefresh: _loadData,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+                children: [
+                  if (_detail != null) _buildInfoCard(_detail!),
+                  const SizedBox(height: 16),
+                  _buildSegmentedTabs(),
+                  const SizedBox(height: 14),
+                  if (_residencies.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 28),
+                      child: Text(
+                        'Chưa có dữ liệu cư trú.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Color(0xFF64748B)),
+                      ),
+                    )
+                  else
+                    ..._residencies.map(_buildResidencyCard),
+                ],
+              ),
+            ),
     );
   }
 
@@ -147,7 +146,9 @@ class _ApartmentDetailScreenState extends State<ApartmentDetailScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Căn hộ ${d.apartmentNumber} · ${d.handoverStatus}',
+            'Căn hộ ${d.apartmentNumber}'
+            '${d.building != null && d.building!.isNotEmpty ? ' (Tòa ${d.building})' : ''}'
+            ' · ${d.handoverStatusLabel}',
             style: const TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.bold,
@@ -162,7 +163,7 @@ class _ApartmentDetailScreenState extends State<ApartmentDetailScreen> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Trạng thái mua bán: ${d.saleStatus}',
+            'Trạng thái mua bán: ${d.saleStatusLabel}',
             style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
           ),
         ],
@@ -171,41 +172,16 @@ class _ApartmentDetailScreenState extends State<ApartmentDetailScreen> {
   }
 
   Widget _buildSegmentedTabs() {
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: const Color(0xFFE2E8F0),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: _TabButton(
-              label: 'Đang cư trú',
-              active: !_showHistory,
-              onTap: () {
-                if (_showHistory) {
-                  setState(() => _showHistory = false);
-                  _loadData();
-                }
-              },
-            ),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: _TabButton(
-              label: 'Lịch sử cư trú',
-              active: _showHistory,
-              onTap: () {
-                if (!_showHistory) {
-                  setState(() => _showHistory = true);
-                  _loadData();
-                }
-              },
-            ),
-          ),
-        ],
-      ),
+    return SegmentedTabBar(
+      labels: const ['Đang cư trú', 'Lịch sử cư trú'],
+      selectedIndex: _showHistory ? 1 : 0,
+      onChanged: (index) {
+        final nextShowHistory = index == 1;
+        if (_showHistory != nextShowHistory) {
+          setState(() => _showHistory = nextShowHistory);
+          _loadData();
+        }
+      },
     );
   }
 
@@ -225,9 +201,9 @@ class _ApartmentDetailScreenState extends State<ApartmentDetailScreen> {
           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         ),
         subtitle: Text(
-          '${r?.phoneNumber ?? 'Chưa có SĐT'} · ${item.residencyType}\n'
-          'Vào: ${item.moveInDate}'
-          '${item.moveOutDate != null ? ' · Ra: ${item.moveOutDate}' : ''}',
+          '${r?.phoneNumber ?? 'Chưa có SĐT'} · ${item.residencyTypeLabel}\n'
+          'Vào: ${formatDateString(item.moveInDate)}'
+          '${item.moveOutDate != null ? ' · Ra: ${formatDateString(item.moveOutDate!)}' : ''}',
           style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
         ),
         isThreeLine: true,
@@ -269,47 +245,13 @@ class _ApartmentDetailScreenState extends State<ApartmentDetailScreen> {
   }
 }
 
-class _TabButton extends StatelessWidget {
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
-  const _TabButton({
-    required this.label,
-    required this.active,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        decoration: BoxDecoration(
-          color: active ? Colors.white : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Text(
-          label,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-            color: active ? const Color(0xFF1E293B) : const Color(0xFF64748B),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _EditResidentSheet extends StatefulWidget {
-  final ApiClient apiClient;
+  final ApartmentService apartmentService;
   final String apartmentId;
   final Resident resident;
 
   const _EditResidentSheet({
-    required this.apiClient,
+    required this.apartmentService,
     required this.apartmentId,
     required this.resident,
   });
@@ -346,19 +288,17 @@ class _EditResidentSheetState extends State<_EditResidentSheet> {
       _error = null;
     });
 
-    final trimmedPhone = _phoneCtrl.text.trim();
     try {
-      await widget.apiClient.patch(
-        '/apartments/${widget.apartmentId}/residents/${widget.resident.id}',
-        body: {
-          'fullName': _nameCtrl.text.trim(),
-          'phoneNumber': trimmedPhone.isEmpty ? null : trimmedPhone,
-        },
+      await widget.apartmentService.updateResident(
+        apartmentId: widget.apartmentId,
+        residentId: widget.resident.id,
+        fullName: _nameCtrl.text,
+        phoneNumber: _phoneCtrl.text,
       );
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) setState(() => _error = e.detailedMessage);
     } catch (_) {
       if (mounted) setState(() => _error = 'Không thể lưu thay đổi.');
     } finally {
@@ -398,7 +338,6 @@ class _EditResidentSheetState extends State<_EditResidentSheet> {
               style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
             ),
             const SizedBox(height: 16),
-
             if (_error != null) ...[
               Text(
                 _error!,
@@ -406,7 +345,6 @@ class _EditResidentSheetState extends State<_EditResidentSheet> {
               ),
               const SizedBox(height: 10),
             ],
-
             TextFormField(
               controller: _nameCtrl,
               decoration: const InputDecoration(
@@ -418,7 +356,6 @@ class _EditResidentSheetState extends State<_EditResidentSheet> {
                   : null,
             ),
             const SizedBox(height: 14),
-
             TextFormField(
               controller: _phoneCtrl,
               keyboardType: TextInputType.phone,
@@ -429,13 +366,13 @@ class _EditResidentSheetState extends State<_EditResidentSheet> {
               ),
             ),
             const SizedBox(height: 18),
-
             Row(
               children: [
                 Expanded(
                   child: OutlinedButton(
-                    onPressed:
-                        _saving ? null : () => Navigator.of(context).pop(false),
+                    onPressed: _saving
+                        ? null
+                        : () => Navigator.of(context).pop(false),
                     child: const Text('Hủy'),
                   ),
                 ),

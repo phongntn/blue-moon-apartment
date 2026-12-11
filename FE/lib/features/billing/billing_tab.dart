@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../../core/api_client.dart';
+import '../../core/widgets/segmented_tab_bar.dart';
 import 'billing_badges.dart';
 import 'billing_models.dart';
 import 'invoice_detail_screen.dart';
@@ -27,6 +28,10 @@ class _BillingTabState extends State<BillingTab> {
   List<PaymentItem> _payments = const [];
   _InvoiceFilter _invoiceFilter = _InvoiceFilter.all;
   _PaymentFilter _paymentFilter = _PaymentFilter.all;
+
+  bool _batchMode = false;
+  final Set<String> _selectedInvoiceIds = <String>{};
+  bool _submittingBatch = false;
 
   @override
   void initState() {
@@ -57,6 +62,9 @@ class _BillingTabState extends State<BillingTab> {
         _payments = rawPayments
             .map((e) => PaymentItem.fromJson(e as Map<String, dynamic>))
             .toList();
+        _selectedInvoiceIds.removeWhere(
+          (id) => !_invoices.any((inv) => inv.id == id && inv.canPay),
+        );
       });
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -101,66 +109,291 @@ class _BillingTabState extends State<BillingTab> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final totalPayable =
-        _invoices.fold<int>(0, (sum, inv) => sum + inv.payableAmount);
-    final totalPending =
-        _invoices.fold<int>(0, (sum, inv) => sum + inv.pendingAmount);
+  void _toggleInvoiceSelection(InvoiceSummary inv) {
+    if (!inv.canPay) return;
+    setState(() {
+      if (_selectedInvoiceIds.contains(inv.id)) {
+        _selectedInvoiceIds.remove(inv.id);
+      } else {
+        if (_selectedInvoiceIds.length >= 50) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Chỉ có thể thanh toán gộp tối đa 50 hóa đơn/lần.'),
+            ),
+          );
+          return;
+        }
+        _selectedInvoiceIds.add(inv.id);
+      }
+    });
+  }
 
-    return RefreshIndicator(
-      onRefresh: _fetchAll,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-        children: [
-          Row(
+  Future<void> _submitBatchPayment() async {
+    final selectedInvoices = _invoices
+        .where((inv) => _selectedInvoiceIds.contains(inv.id) && inv.canPay)
+        .toList();
+    if (selectedInvoices.isEmpty) return;
+
+    final method = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Hóa đơn & Thanh toán',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF1E293B),
-                      ),
-                    ),
-                    SizedBox(height: 2),
-                    Text(
-                      'Theo dõi công nợ và lịch sử giao dịch căn hộ',
-                      style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-                    ),
-                  ],
+              Text(
+                'Thanh toán gộp ${selectedInvoices.length} hóa đơn',
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
                 ),
               ),
-              IconButton(
-                tooltip: 'Làm mới',
-                onPressed: _loading ? null : _fetchAll,
-                icon: const Icon(Icons.refresh, color: Color(0xFF263852)),
+              const SizedBox(height: 6),
+              Text(
+                'Tổng số tiền: ${formatVnd(selectedInvoices.fold(0, (s, i) => s + i.payableAmount))}',
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFFB91C1C),
+                ),
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: () => Navigator.of(ctx).pop('BANK_TRANSFER'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF263852),
+                  minimumSize: const Size.fromHeight(46),
+                ),
+                icon: const Icon(Icons.account_balance_outlined),
+                label: const Text('Chuyển khoản ngân hàng'),
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: () => Navigator.of(ctx).pop('CASH'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(46),
+                ),
+                icon: const Icon(Icons.payments_outlined),
+                label: const Text('Tiền mặt tại văn phòng BQL'),
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          _buildSummaryCard(totalPayable, totalPending),
-          const SizedBox(height: 14),
-          _buildSectionSwitcher(),
-          const SizedBox(height: 12),
-          if (_loading)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 48),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (_error != null)
-            _buildErrorCard()
-          else if (_sectionIndex == 0)
-            ..._buildInvoicesSection()
-          else
-            ..._buildPaymentsSection(),
-        ],
+        ),
       ),
+    );
+
+    if (method == null || !mounted) return;
+
+    setState(() => _submittingBatch = true);
+    try {
+      final res = await widget.apiClient.post(
+        '/payments',
+        body: {
+          'reference': generatePaymentReference(
+            'BATCH_${selectedInvoices.length}',
+          ),
+          'method': method,
+          'allocations': selectedInvoices
+              .map(
+                (inv) => {
+                  'invoiceId': inv.id,
+                  'amount': inv.payableAmount.toString(),
+                },
+              )
+              .toList(),
+        },
+      );
+
+      final data = res['data'] as Map<String, dynamic>;
+      final createdPayment = PaymentItem.fromJson(data);
+
+      if (!mounted) return;
+      setState(() {
+        _batchMode = false;
+        _selectedInvoiceIds.clear();
+      });
+
+      await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          builder: (_) => PaymentDetailScreen(
+            apiClient: widget.apiClient,
+            paymentId: createdPayment.id,
+            initialPayment: createdPayment,
+          ),
+        ),
+      );
+
+      if (mounted) _fetchAll();
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.detailedMessage),
+            backgroundColor: const Color(0xFFDC2626),
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Không thể tạo giao dịch thanh toán gộp.'),
+            backgroundColor: Color(0xFFDC2626),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _submittingBatch = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final totalPayable = _invoices.fold<int>(
+      0,
+      (sum, inv) => sum + inv.payableAmount,
+    );
+    final totalPending = _invoices.fold<int>(
+      0,
+      (sum, inv) => sum + inv.pendingAmount,
+    );
+    final payableInvoices = _invoices.where((i) => i.canPay).toList();
+    final selectedTotal = _invoices
+        .where((i) => _selectedInvoiceIds.contains(i.id))
+        .fold<int>(0, (s, i) => s + i.payableAmount);
+
+    return Column(
+      children: [
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _fetchAll,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Hóa đơn & Thanh toán',
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF1E293B),
+                            ),
+                          ),
+                          SizedBox(height: 2),
+                          Text(
+                            'Theo dõi công nợ và lịch sử giao dịch căn hộ',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF64748B),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (_sectionIndex == 0 && payableInvoices.length > 1)
+                      TextButton.icon(
+                        onPressed: () {
+                          setState(() {
+                            _batchMode = !_batchMode;
+                            if (!_batchMode) _selectedInvoiceIds.clear();
+                          });
+                        },
+                        icon: Icon(
+                          _batchMode
+                              ? Icons.close
+                              : Icons.checklist_rtl_outlined,
+                          size: 18,
+                        ),
+                        label: Text(_batchMode ? 'Hủy chọn' : 'Thanh toán gộp'),
+                      ),
+                    IconButton(
+                      tooltip: 'Làm mới',
+                      onPressed: _loading ? null : _fetchAll,
+                      icon: const Icon(Icons.refresh, color: Color(0xFF263852)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                _buildSummaryCard(totalPayable, totalPending),
+                const SizedBox(height: 14),
+                _buildSectionSwitcher(),
+                const SizedBox(height: 12),
+                if (_loading)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 48),
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else if (_error != null)
+                  _buildErrorCard()
+                else if (_sectionIndex == 0)
+                  ..._buildInvoicesSection()
+                else
+                  ..._buildPaymentsSection(),
+              ],
+            ),
+          ),
+        ),
+        if (_sectionIndex == 0 && _batchMode && _selectedInvoiceIds.isNotEmpty)
+          Container(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              border: Border(top: BorderSide(color: Color(0xFFCBD5E1))),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Đã chọn ${_selectedInvoiceIds.length} hóa đơn',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF64748B),
+                        ),
+                      ),
+                      Text(
+                        formatVnd(selectedTotal),
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFFB91C1C),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                FilledButton(
+                  onPressed: _submittingBatch ? null : _submitBatchPayment,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF263852),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 12,
+                    ),
+                  ),
+                  child: Text(
+                    _submittingBatch ? 'Đang tạo...' : 'Thanh toán ngay',
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 
@@ -208,33 +441,21 @@ class _BillingTabState extends State<BillingTab> {
 
   Widget _buildSectionSwitcher() {
     final pendingPaymentsCount = _payments.where((p) => p.isPending).length;
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: const Color(0xFFE2E8F0),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: _SegmentButton(
-              label: 'Hóa đơn (${_invoices.length})',
-              active: _sectionIndex == 0,
-              onTap: () => setState(() => _sectionIndex = 0),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: _SegmentButton(
-              label: pendingPaymentsCount > 0
-                  ? 'Thanh toán (${_payments.length} · $pendingPaymentsCount chờ)'
-                  : 'Thanh toán (${_payments.length})',
-              active: _sectionIndex == 1,
-              onTap: () => setState(() => _sectionIndex = 1),
-            ),
-          ),
-        ],
-      ),
+    return SegmentedTabBar(
+      labels: [
+        'Hóa đơn (${_invoices.length})',
+        pendingPaymentsCount > 0
+            ? 'Thanh toán (${_payments.length} · $pendingPaymentsCount chờ)'
+            : 'Thanh toán (${_payments.length})',
+      ],
+      selectedIndex: _sectionIndex,
+      onChanged: (index) => setState(() {
+        _sectionIndex = index;
+        if (index != 0) {
+          _batchMode = false;
+          _selectedInvoiceIds.clear();
+        }
+      }),
     );
   }
 
@@ -298,80 +519,123 @@ class _BillingTabState extends State<BillingTab> {
 
   Widget _buildInvoiceCard(InvoiceSummary inv) {
     final style = invoiceStatusStyle(inv.status, inv.paymentStatus);
+    final isSelected = _selectedInvoiceIds.contains(inv.id);
+
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       elevation: 0,
-      color: const Color(0xFFF8FAFC),
+      color: isSelected ? const Color(0xFFEFF6FF) : const Color(0xFFF8FAFC),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: Color(0xFFCBD5E1)),
+        side: BorderSide(
+          color: isSelected ? const Color(0xFF263852) : const Color(0xFFCBD5E1),
+          width: isSelected ? 1.5 : 1,
+        ),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        onTap: () => _openInvoice(inv),
+        onTap: () {
+          if (_batchMode) {
+            if (inv.canPay) {
+              _toggleInvoiceSelection(inv);
+            } else {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'Hóa đơn này không ở trạng thái cần thanh toán.',
+                  ),
+                ),
+              );
+            }
+          } else {
+            _openInvoice(inv);
+          }
+        },
         child: Padding(
           padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Row(
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      inv.invoiceNumber,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF1E293B),
-                      ),
-                    ),
-                  ),
-                  BillingStatusBadge(style: style),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(
-                '${inv.apartmentNumber != null ? 'Căn ${inv.apartmentNumber} · ' : ''}'
-                '${formatPeriodLabel(inv.period)} · Hạn ${formatDateOnly(inv.dueDate)}',
-                style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+              if (_batchMode) ...[
+                Checkbox(
+                  value: isSelected,
+                  onChanged: inv.canPay
+                      ? (_) => _toggleInvoiceSelection(inv)
+                      : null,
+                ),
+                const SizedBox(width: 4),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                        Text(
-                          'Tổng: ${formatVnd(inv.totalAmount)}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF475569),
+                        Expanded(
+                          child: Text(
+                            inv.invoiceNumber,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF1E293B),
+                            ),
                           ),
                         ),
-                        if (inv.payableAmount > 0)
-                          Text(
-                            'Cần trả: ${formatVnd(inv.payableAmount)}',
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFFB91C1C),
-                            ),
-                          )
-                        else if (inv.pendingAmount > 0)
-                          Text(
-                            'Đang chờ xác nhận: ${formatVnd(inv.pendingAmount)}',
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF1D4ED8),
-                            ),
+                        BillingStatusBadge(style: style),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '${inv.apartmentNumber != null ? 'Căn ${inv.apartmentNumber} · ' : ''}'
+                      '${formatPeriodLabel(inv.period)} · Hạn ${formatDateOnly(inv.dueDate)}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Tổng: ${formatVnd(inv.totalAmount)}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Color(0xFF475569),
+                                ),
+                              ),
+                              if (inv.payableAmount > 0)
+                                Text(
+                                  'Cần trả: ${formatVnd(inv.payableAmount)}',
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFFB91C1C),
+                                  ),
+                                )
+                              else if (inv.pendingAmount > 0)
+                                Text(
+                                  'Đang chờ xác nhận: ${formatVnd(inv.pendingAmount)}',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF1D4ED8),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        if (!_batchMode)
+                          const Icon(
+                            Icons.chevron_right,
+                            color: Color(0xFF64748B),
                           ),
                       ],
                     ),
-                  ),
-                  const Icon(Icons.chevron_right, color: Color(0xFF64748B)),
-                ],
+                  ],
+                ),
               ),
             ],
           ),
@@ -489,8 +753,10 @@ class _BillingTabState extends State<BillingTab> {
                   'Hóa đơn: $invoiceLabels',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style:
-                      const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Color(0xFF64748B),
+                  ),
                 ),
               ],
               const SizedBox(height: 4),
@@ -567,48 +833,8 @@ class _BillingTabState extends State<BillingTab> {
             style: const TextStyle(color: Color(0xFFB91C1C), fontSize: 13),
           ),
           const SizedBox(height: 10),
-          OutlinedButton(
-            onPressed: _fetchAll,
-            child: const Text('Thử lại'),
-          ),
+          OutlinedButton(onPressed: _fetchAll, child: const Text('Thử lại')),
         ],
-      ),
-    );
-  }
-}
-
-class _SegmentButton extends StatelessWidget {
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
-
-  const _SegmentButton({
-    required this.label,
-    required this.active,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
-        decoration: BoxDecoration(
-          color: active ? Colors.white : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Text(
-          label,
-          textAlign: TextAlign.center,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-            color: active ? const Color(0xFF1E293B) : const Color(0xFF64748B),
-          ),
-        ),
       ),
     );
   }

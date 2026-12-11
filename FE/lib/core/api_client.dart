@@ -4,12 +4,38 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'auth_session.dart';
 
+class ApiFieldError {
+  final String field;
+  final String message;
+
+  const ApiFieldError({required this.field, required this.message});
+}
+
 class ApiException implements Exception {
   final int statusCode;
   final String code;
   final String message;
+  final List<ApiFieldError> fields;
 
-  ApiException(this.statusCode, this.code, this.message);
+  ApiException(
+    this.statusCode,
+    this.code,
+    this.message, {
+    this.fields = const [],
+  });
+
+  String? fieldError(String fieldName) {
+    for (final item in fields) {
+      if (item.field == fieldName) return item.message;
+    }
+    return null;
+  }
+
+  String get detailedMessage {
+    if (fields.isEmpty) return message;
+    final lines = fields.map((f) => '• ${f.field}: ${f.message}').join('\n');
+    return '$message\n$lines';
+  }
 }
 
 class ApiClient {
@@ -34,8 +60,8 @@ class ApiClient {
     this.onUnauthorized,
     String? baseUrl,
     http.Client? httpClient,
-  })  : baseUrl = baseUrl ?? defaultBaseUrl,
-        _http = httpClient ?? http.Client();
+  }) : baseUrl = baseUrl ?? defaultBaseUrl,
+       _http = httpClient ?? http.Client();
 
   Future<AuthUser> login({
     required String username,
@@ -45,10 +71,7 @@ class ApiClient {
         .post(
           Uri.parse('$baseUrl/auth/login'),
           headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'username': username.trim(),
-            'password': password,
-          }),
+          body: jsonEncode({'username': username.trim(), 'password': password}),
         )
         .timeout(const Duration(seconds: 15));
 
@@ -58,7 +81,7 @@ class ApiClient {
       final token = data['accessToken'] as String;
       final refresh = data['refreshToken'] as String?;
       final user = AuthUser.fromJson(data['user'] as Map<String, dynamic>);
-      session.save(token: token, refresh: refresh, currentUser: user);
+      await session.save(token: token, refresh: refresh, currentUser: user);
       return user;
     }
 
@@ -86,9 +109,8 @@ class ApiClient {
             .timeout(const Duration(seconds: 8));
       }
     } catch (_) {
-      // Theo BE-10: xóa token trên thiết bị cả khi request lỗi mạng.
     } finally {
-      session.clear();
+      await session.clear();
     }
   }
 
@@ -98,10 +120,7 @@ class ApiClient {
     );
   }
 
-  Future<Map<String, dynamic>> post(
-    String path, {
-    Map<String, dynamic>? body,
-  }) {
+  Future<Map<String, dynamic>> post(String path, {Map<String, dynamic>? body}) {
     return _authorizedRequest(
       (headers) => _http.post(
         Uri.parse('$baseUrl$path'),
@@ -140,7 +159,7 @@ class ApiClient {
       if (!isRetry && await _refreshTokens()) {
         return _authorizedRequest(send, isRetry: true);
       }
-      session.clear();
+      await session.clear();
       onUnauthorized?.call();
       throw ApiException(401, 'UNAUTHORIZED', 'Phiên đăng nhập đã hết hạn.');
     }
@@ -183,7 +202,7 @@ class ApiClient {
         final body = _decodeBody(res.body);
         final data = body['data'] as Map<String, dynamic>;
         final user = AuthUser.fromJson(data['user'] as Map<String, dynamic>);
-        session.save(
+        await session.save(
           token: data['accessToken'] as String,
           refresh: data['refreshToken'] as String?,
           currentUser: user,
@@ -195,7 +214,6 @@ class ApiClient {
         return false;
       }
     } catch (_) {
-      // Giữ nguyên phiên khi lỗi mạng hoặc 5xx theo tài liệu BE-10.
       rethrow;
     }
     return false;
@@ -208,10 +226,26 @@ class ApiClient {
 
   ApiException _toApiException(int statusCode, Map<String, dynamic> body) {
     final err = body['error'] as Map<String, dynamic>?;
+    final rawFields = err?['fields'];
+    final parsedFields = <ApiFieldError>[];
+    if (rawFields is List) {
+      for (final item in rawFields) {
+        if (item is Map<String, dynamic>) {
+          parsedFields.add(
+            ApiFieldError(
+              field: item['field']?.toString() ?? '',
+              message: item['message']?.toString() ?? '',
+            ),
+          );
+        }
+      }
+    }
+
     return ApiException(
       statusCode,
       (err?['code'] as String?) ?? 'ERROR',
       (err?['message'] as String?) ?? 'Đã có lỗi xảy ra. Vui lòng thử lại.',
+      fields: parsedFields,
     );
   }
 }
