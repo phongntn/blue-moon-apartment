@@ -2105,7 +2105,9 @@ paths:
             tags: [Parking]
             summary: Chủ nhà đăng ký gửi xe tháng
             description: >-
-                Chỉ HOMEOWNER, cho căn đang sở hữu. Biển số được viết hoa và bỏ khoảng trắng, dấu chấm, dấu gạch
+                Chỉ HOMEOWNER, cho căn đang được gán. BE kiểm tra lại quyền trong giao dịch tạo đơn.
+                Nếu chuyển chủ hoàn tất trước bước kiểm tra, chủ cũ nhận `403 APARTMENT_NOT_OWNED`.
+                Biển số được viết hoa và bỏ khoảng trắng, dấu chấm, dấu gạch
                 (`30a-123.45` thành `30A12345`). Một xe chỉ có một đăng ký đang chờ hoặc đã duyệt.
             requestBody:
                 required: true
@@ -2120,7 +2122,7 @@ paths:
                                 vehicleType: { $ref: "#/components/schemas/VehicleType" }
                                 brand: { type: [string, "null"], maxLength: 100 }
                                 color: { type: [string, "null"], maxLength: 50 }
-                                requestedStartDate: { type: string, format: date, description: Không trước hôm nay }
+                                requestedStartDate: { type: string, format: date, description: Từ hôm nay theo giờ Việt Nam. Tháng của ngày này là kỳ cấp vé sớm nhất. }
             responses:
                 "201":
                     description: Đăng ký PENDING
@@ -2133,10 +2135,15 @@ paths:
                                     data: { $ref: "#/components/schemas/ParkingRegistration" }
                 "400": { $ref: "#/components/responses/FieldErrors" }
                 "401": { $ref: "#/components/responses/Unauthorized" }
-                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "403":
+                    description: FORBIDDEN nếu sai vai trò hoặc APARTMENT_NOT_OWNED nếu căn ngoài phạm vi hiện tại.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
                 "409":
                     description: >-
-                        REGISTRATION_EXISTS; VEHICLE_TYPE_MISMATCH khi biển số đã ghi với loại xe khác.
+                        REGISTRATION_EXISTS khi xe còn đơn PENDING hoặc APPROVED, kể cả sau khi chuyển chủ.
+                        VEHICLE_TYPE_MISMATCH khi biển số đã ghi với loại xe khác.
                     content:
                         application/json:
                             schema: { $ref: "#/components/schemas/Error" }
@@ -2146,7 +2153,9 @@ paths:
             tags: [Parking]
             summary: Danh sách đăng ký gửi xe
             description: >-
-                ADMIN xem tất cả; HOMEOWNER xem đăng ký mình đã gửi.
+                ADMIN xem tất cả. HOMEOWNER chỉ xem đơn mình đã nộp và vé tháng của các đơn đó, kể cả sau khi chuyển căn.
+                Người nhận căn xem các đơn do chính mình nộp. Mỗi đơn trả ID và số căn liên kết với đơn.
+                Chuyển chủ giữ nguyên người nộp, trạng thái đăng ký, vé và lượt xe đang mở.
             parameters:
                 - name: status
                   in: query
@@ -2223,8 +2232,9 @@ paths:
             tags: [Parking]
             summary: Admin cấp vé tháng
             description: >-
-                Chỉ ADMIN, với đăng ký APPROVED. Vé có hiệu lực từ 00:00 ngày 1 tới 00:00 ngày 1 tháng sau, giờ Việt Nam.
-                Mỗi tháng một vé; cấp lại cùng tháng trả `200` và không tạo thêm.
+                Chỉ ADMIN, với đăng ký APPROVED. Kỳ sớm nhất là tháng chứa `requestedStartDate` theo giờ Việt Nam.
+                Vé có hiệu lực từ 00:00 ngày 1 đến trước 00:00 ngày 1 tháng sau, kể cả khi ngày yêu cầu ở giữa tháng.
+                Cấp lại cùng kỳ hợp lệ trả `200` và không tạo thêm vé.
             parameters:
                 - name: registrationId
                   in: path
@@ -2258,7 +2268,18 @@ paths:
                                 required: [data]
                                 properties:
                                     data: { $ref: "#/components/schemas/ParkingRegistration" }
-                "400": { $ref: "#/components/responses/FieldErrors" }
+                "400":
+                    description: >-
+                        INVALID_JSON hoặc INVALID_INPUT. Kỳ trước tháng bắt đầu trả BEFORE_REQUESTED_START_MONTH ở trường period.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                            example:
+                                error:
+                                    code: INVALID_INPUT
+                                    message: Parking details are invalid.
+                                    fields:
+                                        - { field: period, reason: BEFORE_REQUESTED_START_MONTH }
                 "401": { $ref: "#/components/responses/Unauthorized" }
                 "403": { $ref: "#/components/responses/OperationForbidden" }
                 "404":
@@ -2338,7 +2359,8 @@ paths:
             tags: [Parking]
             summary: Ghi nhận xe vào
             description: >-
-                ADMIN, GUARD. Xe có vé tháng còn hiệu lực nhận vé MONTHLY, xe khác nhận vé lượt theo loại xe. Xe lần
+                ADMIN, GUARD. Xe có vé tháng còn hiệu lực nhận vé MONTHLY. BE bỏ qua vé cũ có kỳ trước tháng
+                của `requestedStartDate`. Xe thiếu vé hợp lệ nhận vé lượt theo loại xe. Xe lần
                 đầu vào cần `vehicleType`. Các lượt vào cùng khu được xử lý lần lượt nên không vượt sức chứa.
             requestBody:
                 required: true
@@ -2697,7 +2719,7 @@ components:
                         REQUIRED_FOR_FIRST_READING, REQUIRED_WHEN_PREVIOUS_DIFFERS, BELOW_PREVIOUS_READING,
                         ALREADY_RECORDED, LATER_PERIOD_RECORDED, NEXT_PERIOD_LOCKED, ABOVE_NEXT_READING,
                         NOT_FIRST_DAY_OF_MONTH, NOT_AFTER_CURRENT_RATE, PERIOD_ALREADY_INVOICED,
-                        REQUIRED_FOR_FIRST_RATE, DIFFERENT_FROM_CURRENT_RATE
+                        REQUIRED_FOR_FIRST_RATE, DIFFERENT_FROM_CURRENT_RATE, BEFORE_REQUESTED_START_MONTH
                     example: BELOW_PREVIOUS_READING
 
         UtilityType:

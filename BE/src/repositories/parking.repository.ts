@@ -1,6 +1,7 @@
 import { prisma } from "../db.ts";
 import { Prisma } from "../generated/prisma/client.ts";
-import { ownedApartmentIds } from "./ownership.repository.ts";
+import { parsePeriod, vietnamMonthStart } from "../utils/inputs.ts";
+import { findCurrentOwnershipForApartment, lockApartmentsForOwnership } from "./ownership.repository.ts";
 
 type Tx = Prisma.TransactionClient;
 
@@ -41,8 +42,10 @@ type RegistrationInput = {
 export async function createRegistration(input: RegistrationInput) {
     try {
         return await prisma.$transaction(async (tx) => {
-            const owned = await ownedApartmentIds(tx, input.accountId);
-            if (!owned.includes(input.apartmentId)) return { kind: "apartment-not-owned" } as const;
+            await lockApartmentsForOwnership(tx, [input.apartmentId]);
+            const now = new Date();
+            const ownership = await findCurrentOwnershipForApartment(input.apartmentId, now, tx);
+            if (ownership?.homeowner_account_id !== input.accountId) return { kind: "apartment-not-owned" } as const;
 
             // A plate is one vehicle: reuse it if it is already known.
             let vehicle = await tx.vehicle.findUnique({ where: { license_plate: input.plate } });
@@ -58,13 +61,14 @@ export async function createRegistration(input: RegistrationInput) {
                     apartment_id: input.apartmentId,
                     vehicle_id: vehicle.vehicle_id,
                     submitted_by_account_id: input.accountId,
+                    submitted_at: now,
                     requested_start_date: input.startDate,
                     status: "PENDING",
                 },
                 select: registrationSelect,
             });
             return { kind: "created", registration } as const;
-        });
+        }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
     } catch (error) {
         // uq_registration_active_vehicle: the vehicle already waits or is approved.
         if (isUniqueConflict(error)) return { kind: "registration-exists" } as const;
@@ -75,7 +79,7 @@ export async function createRegistration(input: RegistrationInput) {
 export function listRegistrations(submittedBy: bigint | null, status: string | null) {
     return prisma.parking_registration.findMany({
         where: {
-            ...(submittedBy ? { submitted_by_account_id: submittedBy } : {}),
+            ...(submittedBy === null ? {} : { submitted_by_account_id: submittedBy }),
             ...(status ? { status } : {}),
         },
         orderBy: { registration_id: "desc" },
@@ -109,29 +113,38 @@ export function reviewRegistration(id: bigint, actor: bigint, decision: "APPROVE
 
 type PassInput = { registrationId: bigint; validFrom: Date; validUntil: Date; passNumber: string };
 
+function isAllowedMonth(validFrom: Date, requestedStartDate: Date) {
+    return validFrom >= vietnamMonthStart(requestedStartDate);
+}
+
 export function issuePass(input: PassInput) {
     return prisma.$transaction(async (tx) => {
         const registration = await lockRegistration(tx, input.registrationId);
         if (!registration) return { kind: "registration-not-found" } as const;
         if (registration.status !== "APPROVED") return { kind: "not-approved", status: registration.status } as const;
-
-        // The pass for this month may already exist; issuing again changes nothing.
-        const existing = registration.monthly_pass.find((p) => p.valid_from.getTime() === input.validFrom.getTime());
-        if (!existing) {
-            await tx.monthly_pass.create({
-                data: {
-                    registration_id: input.registrationId,
-                    pass_number: input.passNumber,
-                    valid_from: input.validFrom,
-                    valid_until: input.validUntil,
-                },
-            });
+        if (!isAllowedMonth(input.validFrom, registration.requested_start_date)) {
+            return { kind: "before-start-month" } as const;
         }
+
+        // The generated number also identifies the period of older passes stored with a timezone offset.
+        const existing = registration.monthly_pass.some((p) =>
+            p.pass_number === input.passNumber || p.valid_from.getTime() === input.validFrom.getTime()
+        );
+        if (existing) return { kind: "ok", registration, isNew: false } as const;
+
+        await tx.monthly_pass.create({
+            data: {
+                registration_id: input.registrationId,
+                pass_number: input.passNumber,
+                valid_from: input.validFrom,
+                valid_until: input.validUntil,
+            },
+        });
         const updated = await tx.parking_registration.findUniqueOrThrow({
             where: { registration_id: input.registrationId },
             select: registrationSelect,
         });
-        return { kind: "ok", registration: updated, isNew: !existing } as const;
+        return { kind: "ok", registration: updated, isNew: true } as const;
     });
 }
 
@@ -174,16 +187,39 @@ const sessionSelect = {
 
 export type SessionRow = Prisma.parking_sessionGetPayload<{ select: typeof sessionSelect }>;
 
-/** A pass lets the vehicle in when it is active, approved, and covers this moment. */
-async function findValidPass(tx: Tx, vehicleId: bigint, at: Date) {
+function activePassWhere(vehicleId: bigint, at: Date): Prisma.monthly_passWhereInput {
+    return {
+        administrative_status: "ACTIVE",
+        valid_from: { lte: at },
+        valid_until: { gt: at },
+        parking_registration: { vehicle_id: vehicleId, status: "APPROVED" },
+    };
+}
+
+function findActivePass(tx: Tx, vehicleId: bigint, at: Date) {
     return tx.monthly_pass.findFirst({
-        where: {
-            administrative_status: "ACTIVE",
-            valid_from: { lte: at },
-            valid_until: { gt: at },
-            parking_registration: { vehicle_id: vehicleId, status: "APPROVED" },
-        },
+        where: activePassWhere(vehicleId, at),
         select: { monthly_pass_id: true },
+    });
+}
+
+async function findEntryPass(tx: Tx, vehicleId: bigint, at: Date) {
+    const active = await tx.monthly_pass.findMany({
+        where: activePassWhere(vehicleId, at),
+        orderBy: { valid_from: "desc" },
+        select: {
+            monthly_pass_id: true,
+            pass_number: true,
+            valid_from: true,
+            parking_registration: { select: { requested_start_date: true } },
+        },
+    });
+    return active.find((pass) => {
+        // The API's pass number preserves the intended calendar month when an older timestamp shifted.
+        const match = /^VT-(\d{4})(\d{2})-\d{6,}$/.exec(pass.pass_number);
+        const period = match ? parsePeriod(`${match[1]}-${match[2]}`) : null;
+        const start = period ? vietnamMonthStart(period) : pass.valid_from;
+        return start <= at && isAllowedMonth(start, pass.parking_registration.requested_start_date);
     });
 }
 
@@ -220,7 +256,7 @@ export async function checkIn(input: CheckInInput) {
             if (occupied >= area.capacity) return { kind: "area-full" } as const;
 
             const now = new Date();
-            const pass = await findValidPass(tx, vehicle.vehicle_id, now);
+            const pass = await findEntryPass(tx, vehicle.vehicle_id, now);
             const ticket = await tx.ticket_type.findFirstOrThrow({
                 where: pass ? { ticket_code: "MONTHLY" } : { ticket_code: `TRIP_${vehicle.vehicle_type}` },
             });
@@ -283,7 +319,7 @@ export function checkOut(sessionId: bigint, actor: bigint) {
             });
             const now = new Date();
             // A monthly pass must still be valid at exit; otherwise the trip is charged.
-            const passStillValid = session.monthly_pass_id !== null && (await findValidPass(tx, session.vehicle_id, now)) !== null;
+            const passStillValid = session.monthly_pass_id !== null && (await findActivePass(tx, session.vehicle_id, now)) !== null;
             const trip = await tx.ticket_type.findFirstOrThrow({ where: { ticket_code: `TRIP_${session.vehicle.vehicle_type}` } });
             const fee = passStillValid ? new Prisma.Decimal(0) : trip.trip_fee ?? new Prisma.Decimal(0);
             const charged = fee.greaterThan(0);
