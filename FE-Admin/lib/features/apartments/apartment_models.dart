@@ -122,3 +122,55 @@ class ResidencyItem {
     );
   }
 }
+
+class ApartmentStatusHistoryEntry {
+  final String id;
+  final String changeType;
+  final String? previousStatus;
+  final String newStatus;
+  final String changedAt;
+
+  ApartmentStatusHistoryEntry({
+    required this.id,
+    required this.changeType,
+    required this.previousStatus,
+    required this.newStatus,
+    required this.changedAt,
+  });
+
+  factory ApartmentStatusHistoryEntry.fromJson(Map<String, dynamic> json) {
+    return ApartmentStatusHistoryEntry(
+      id: json['id'].toString(),
+      changeType: json['changeType'] as String,
+      previousStatus: json['previousStatus'] as String?,
+      newStatus: json['newStatus'] as String,
+      changedAt: json['changedAt'] as String,
+    );
+  }
+}
+
+class AccountLookupItem {
+  final String id;
+  final String username;
+  final String displayName;
+  final String role;
+  final String status;
+
+  AccountLookupItem({
+    required this.id,
+    required this.username,
+    required this.displayName,
+    required this.role,
+    required this.status,
+  });
+
+  factory AccountLookupItem.fromJson(Map<String, dynamic> json) {
+    return AccountLookupItem(
+      id: json['id'].toString(),
+      username: json['username'] as String,
+      displayName: json['displayName'] as String,
+      role: json['role'] as String,
+      status: json['status'] as String,
+    );
+  }
+}

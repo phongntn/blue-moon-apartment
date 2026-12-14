@@ -29,6 +29,7 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
 
   ApartmentDetail? _detail;
   List<ResidencyItem> _residencies = const [];
+  List<ApartmentStatusHistoryEntry> _statusHistory = const [];
 
   @override
   void initState() {
@@ -53,12 +54,29 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
       final detailJson = results[0]['data'] as Map<String, dynamic>;
       final residencyRaw = (results[1]['data'] as List<dynamic>?) ?? const [];
 
+      List<ApartmentStatusHistoryEntry> historyList = const [];
+      try {
+        final histRes = await widget.apiClient
+            .get('/apartments/${widget.apartmentId}/status-history');
+        final histRaw = (histRes['data'] as List<dynamic>?) ?? const [];
+        historyList = histRaw
+            .map(
+              (e) => ApartmentStatusHistoryEntry.fromJson(
+                e as Map<String, dynamic>,
+              ),
+            )
+            .toList();
+      } catch (_) {
+        historyList = const [];
+      }
+
       if (!mounted) return;
       setState(() {
         _detail = ApartmentDetail.fromJson(detailJson);
         _residencies = residencyRaw
             .map((e) => ResidencyItem.fromJson(e as Map<String, dynamic>))
             .toList();
+        _statusHistory = historyList;
       });
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -97,6 +115,23 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
       );
       _loadData();
     } else if (result == OwnershipModalResult.reloadRequired) {
+      _loadData();
+    }
+  }
+
+  Future<void> _openStatusModal() async {
+    final detail = _detail;
+    if (detail == null) return;
+
+    final updated = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _ApartmentStatusModal(
+        apiClient: widget.apiClient,
+        apartment: detail,
+      ),
+    );
+    if (updated == true && mounted) {
       _loadData();
     }
   }
@@ -228,6 +263,8 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
                   ),
                   const SizedBox(height: 24),
                   _buildResidencySection(),
+                  const SizedBox(height: 24),
+                  _buildStatusHistorySection(),
                 ],
               ),
             ),
@@ -265,6 +302,12 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
               height: 1.6,
               color: Color(0xFF475569),
             ),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: _openStatusModal,
+            icon: const Icon(Icons.edit_note, size: 16),
+            label: const Text('Cập nhật trạng thái bán / bàn giao'),
           ),
         ],
       ),
@@ -497,6 +540,77 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
     );
   }
 
+  Widget _buildStatusHistorySection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Lịch sử trạng thái mua bán & bàn giao (BE-20)',
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.bold,
+            color: Color(0xFF1E293B),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: const Color(0xFFCBD5E1)),
+          ),
+          child: _statusHistory.isEmpty
+              ? const Padding(
+                  padding: EdgeInsets.all(18),
+                  child: Text(
+                    'Chưa có lịch sử cập nhật trạng thái mua bán / bàn giao.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Color(0xFF64748B), fontSize: 13),
+                  ),
+                )
+              : Column(
+                  children: _statusHistory
+                      .map(
+                        (h) => Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          decoration: const BoxDecoration(
+                            border: Border(
+                              top: BorderSide(color: Color(0xFFE2E8F0)),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${h.changeType}: ${h.previousStatus ?? '-'} → ${h.newStatus}',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF1E293B),
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                h.changedAt,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                      .toList(),
+                ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildErrorView() {
     return Center(
       child: Column(
@@ -509,6 +623,208 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
           const SizedBox(height: 12),
           OutlinedButton(onPressed: _loadData, child: const Text('Thử lại')),
         ],
+      ),
+    );
+  }
+}
+
+class _ApartmentStatusModal extends StatefulWidget {
+  final ApiClient apiClient;
+  final ApartmentDetail apartment;
+
+  const _ApartmentStatusModal({
+    required this.apiClient,
+    required this.apartment,
+  });
+
+  @override
+  State<_ApartmentStatusModal> createState() => _ApartmentStatusModalState();
+}
+
+class _ApartmentStatusModalState extends State<_ApartmentStatusModal> {
+  bool _editHandover = false;
+  late String _saleStatus;
+  late String _handoverStatus;
+  bool _submitting = false;
+  bool _conflict = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _saleStatus = widget.apartment.saleStatus == 'SOLD' ? 'UNSOLD' : 'SOLD';
+    _handoverStatus = widget.apartment.handoverStatus == 'HANDED_OVER'
+        ? 'NOT_HANDED_OVER'
+        : 'HANDED_OVER';
+  }
+
+  Future<void> _submit() async {
+    setState(() {
+      _submitting = true;
+      _conflict = false;
+      _error = null;
+    });
+
+    final body = _editHandover
+        ? <String, dynamic>{
+            'handoverStatus': _handoverStatus,
+            'expected': widget.apartment.handoverStatus,
+          }
+        : <String, dynamic>{
+            'saleStatus': _saleStatus,
+            'expected': widget.apartment.saleStatus,
+          };
+
+    try {
+      await widget.apiClient.post(
+        '/apartments/${widget.apartment.id}/status',
+        body: body,
+      );
+      if (mounted) Navigator.of(context).pop(true);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        if (e.code == 'STATUS_CHANGED') {
+          _conflict = true;
+          _error =
+              'Trạng thái căn hộ đã thay đổi trước đó (409 STATUS_CHANGED). Vui lòng tải lại trước khi cập nhật.';
+        } else if (e.code == 'SAME_STATUS') {
+          _error = 'Trạng thái mới trùng với trạng thái hiện tại.';
+        } else {
+          _error = e.message;
+        }
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Không thể cập nhật trạng thái căn hộ.');
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = widget.apartment;
+    return Dialog(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Padding(
+          padding: const EdgeInsets.all(22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Cập nhật trạng thái — Căn ${d.apartmentNumber}',
+                style:
+                    const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Hiện tại: Bán = ${d.saleStatus} · Bàn giao = ${d.handoverStatus}',
+                style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+              ),
+              const SizedBox(height: 14),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: false, label: Text('Trạng thái bán')),
+                  ButtonSegment(
+                    value: true,
+                    label: Text('Trạng thái bàn giao'),
+                  ),
+                ],
+                selected: {_editHandover},
+                onSelectionChanged: (s) {
+                  setState(() {
+                    _editHandover = s.first;
+                    _error = null;
+                    _conflict = false;
+                  });
+                },
+              ),
+              const SizedBox(height: 14),
+              if (!_editHandover)
+                DropdownButtonFormField<String>(
+                  initialValue: _saleStatus,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Trạng thái bán mới *',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'UNSOLD', child: Text('UNSOLD')),
+                    DropdownMenuItem(value: 'SOLD', child: Text('SOLD')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _saleStatus = v);
+                  },
+                )
+              else
+                DropdownButtonFormField<String>(
+                  initialValue: _handoverStatus,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Trạng thái bàn giao mới *',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'NOT_HANDED_OVER',
+                      child: Text('NOT_HANDED_OVER'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'HANDED_OVER',
+                      child: Text('HANDED_OVER'),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _handoverStatus = v);
+                  },
+                ),
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF2F2),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFFCA5A5)),
+                  ),
+                  child: Text(
+                    _error!,
+                    style:
+                        const TextStyle(color: Color(0xFFB91C1C), fontSize: 12),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                children: [
+                  TextButton(
+                    onPressed: _submitting
+                        ? null
+                        : () => Navigator.of(context).pop(_conflict),
+                    child: Text(_conflict ? 'Tải lại chi tiết' : 'Hủy'),
+                  ),
+                  if (!_conflict)
+                    FilledButton(
+                      onPressed: _submitting ? null : _submit,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF263852),
+                      ),
+                      child:
+                          Text(_submitting ? 'Đang lưu...' : 'Lưu trạng thái'),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
