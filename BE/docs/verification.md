@@ -1,6 +1,20 @@
 # Kiểm tra backend
 
-Dùng trang này để kiểm tra backend thủ công trước khi bàn giao. Chạy [bộ hồi quy tự động](../README.md#chạy-hồi-quy-trên-postgresql-riêng) cho xác thực, gán/chuyển chủ, hóa đơn và phạm vi thanh toán/phản ánh. Các ca thủ công bên dưới dùng stack thử riêng từ dữ liệu mẫu. Dùng fixture ban đầu riêng cho các nhóm gán/chuyển chủ (1–7), phiên (8–14), hóa đơn (15–23), thanh toán (24–27), phản ánh (28–30) và các nghiệp vụ sau đó.
+Dùng trang này để kiểm tra backend thủ công trước khi bàn giao. Chạy [bộ hồi quy tự động](../README.md#chạy-hồi-quy-trên-postgresql-riêng) cho xác thực, gán/chuyển chủ, hóa đơn, thanh toán, phản ánh và gửi xe. Các ca thủ công bên dưới dùng stack thử riêng từ dữ liệu mẫu. Dùng fixture ban đầu riêng cho các nhóm gán/chuyển chủ (1–7), phiên (8–14), hóa đơn (15–23), thanh toán (24–27), phản ánh (28–30) và các nghiệp vụ sau đó.
+
+## Hồi quy gửi xe
+
+Với `TEST_DATABASE_URL` trỏ đến DB thử đã khởi tạo, chạy `node --test test/parking.test.mjs test/transfer-access.test.mjs` từ `BE/`. Các ca dùng căn, tài khoản chủ nhà và biển số riêng, tính ngày theo lịch Việt Nam tại lúc chạy.
+
+| Ca | Tình huống | Kết quả mong đợi |
+| --- | --- | --- |
+| P1 | A giữ một căn, chuyển căn có vé tháng cho B khi xe đang gửi. Dùng lại token, thử cả bộ lọc `status`. | A vẫn xem được đơn mình đã nộp và vé đi kèm. B chỉ thấy các đơn mình nộp. Admin thấy toàn bộ đơn. DB giữ người nộp gốc. Bảo vệ vẫn cho xe ra được. |
+| P2 | Chuyển chủ khi đơn đang chờ, B gửi lại cùng biển trước và sau khi Admin từ chối đơn cũ. | B không thấy đơn cũ và nhận `409 REGISTRATION_EXISTS` trước khi đơn bị từ chối. Sau đó B tạo và xem được đơn của mình. Đơn chờ chưa thể cấp vé. |
+| P3 | Giữ khóa căn, cho chuyển chủ xếp trước hai yêu cầu đăng ký của A và B rồi nhả khóa. | A nhận `403 APARTMENT_NOT_OWNED` và không tạo xe. B nhận `201`. Căn chỉ có đơn của B. |
+| P4 | Đăng ký bắt đầu tháng sau, xin cấp vé tháng này. Thử xe vào cả khi có vé cũ cấp sai kỳ. | `400 INVALID_INPUT`, trường `period` có lý do `BEFORE_REQUESTED_START_MONTH`. Không tạo thêm vé. Xe vào bằng vé lượt, vé cũ vẫn được lưu. |
+| P5 | Đăng ký từ 15/01 năm sau. Thử tháng 12 năm trước, hai yêu cầu tháng 1 đồng thời, cấp lại rồi cấp tháng 2. | Tháng 12 bị từ chối. Tháng 1 có một vé, nhận `201` và `200`, lặp lại `200`. Kiểm tra trực tiếp trong PostgreSQL hai mốc nửa đêm Việt Nam. Tháng 2 nối tiếp tháng 1. |
+| P6 | Mô phỏng vé cũ có hai mốc lệch 7 giờ rồi gọi lại cùng kỳ hợp lệ. | BE nhận diện số vé và trả `200` với cùng ID. Không cấp trùng hoặc tự sửa mốc cũ. |
+| P7 | Mô phỏng vé tháng hiện tại có mốc bắt đầu lưu sớm 7 giờ. Cho xe vào sau khi kỳ Việt Nam đã bắt đầu và vé còn trong khoảng hiệu lực đã lưu. | Xe vào bằng vé `MONTHLY` với đúng số vé. |
 
 ## Chuẩn bị môi trường thử
 

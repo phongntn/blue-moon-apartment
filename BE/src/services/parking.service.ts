@@ -10,7 +10,9 @@ import {
     reviewRegistration,
 } from "../repositories/parking.repository.ts";
 import type { RegistrationRow, SessionRow } from "../repositories/parking.repository.ts";
-import { asObject, businessDate, formatDateOnly, parseDateOnly, parseId, parsePeriod, readText } from "../utils/inputs.ts";
+import {
+    asObject, businessDate, formatDateOnly, formatPeriod, parseDateOnly, parseId, parsePeriod, readText, vietnamMonthStart,
+} from "../utils/inputs.ts";
 import type { UserProfile } from "./auth.service.ts";
 
 const vehicleTypes = ["CAR", "MOTORBIKE"];
@@ -103,7 +105,7 @@ export async function getRegistrations(user: UserProfile, query: Record<string, 
     if (status !== null && (typeof status !== "string" || !registrationStatuses.includes(status))) {
         return { kind: "invalid-input", fields: [{ field: "status", reason: "INVALID_VALUE" }] } as const;
     }
-    // Homeowners see the registrations they sent; admins see all.
+    // A transfer does not change who submitted an existing registration.
     const rows = await listRegistrations(user.role === "HOMEOWNER" ? BigInt(user.id) : null, status as string | null);
     return { kind: "ok", data: rows.map(registrationData) } as const;
 }
@@ -134,18 +136,18 @@ export async function createPass(user: UserProfile, rawId: unknown, body: unknow
     const period = parsePeriod(input?.period);
     if (!period) return { kind: "invalid-input", fields: [{ field: "period", reason: input?.period === undefined ? "REQUIRED" : "INVALID_FORMAT" }] } as const;
 
-    const month = formatDateOnly(period).slice(0, 7);
     const next = new Date(period);
     next.setUTCMonth(next.getUTCMonth() + 1);
-    const validFrom = new Date(`${month}-01T00:00:00+07:00`);
-    const validUntil = new Date(`${formatDateOnly(next).slice(0, 7)}-01T00:00:00+07:00`);
 
     const result = await issuePass({
         registrationId: id,
-        validFrom,
-        validUntil,
-        passNumber: `VT-${month.replace("-", "")}-${id.toString().padStart(6, "0")}`,
+        validFrom: vietnamMonthStart(period),
+        validUntil: vietnamMonthStart(next),
+        passNumber: `VT-${formatPeriod(period).replace("-", "")}-${id.toString().padStart(6, "0")}`,
     });
+    if (result.kind === "before-start-month") {
+        return { kind: "invalid-input", fields: [{ field: "period", reason: "BEFORE_REQUESTED_START_MONTH" }] } as const;
+    }
     if (result.kind !== "ok") return result;
     const data = registrationData(result.registration);
     return result.isNew ? { kind: "created", data } as const : { kind: "ok", data } as const;

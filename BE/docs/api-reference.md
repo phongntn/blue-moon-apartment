@@ -915,16 +915,16 @@ Ví dụ request khi kỹ thuật viên phát hiện thiết bị hỏng.
 
 ### `POST /parking-registrations`
 
-- **Quyền.** `HOMEOWNER` cho căn đang sở hữu.
+- **Quyền.** `HOMEOWNER` cho căn đang được gán. Nếu chuyển chủ hoàn tất trước khi BE kiểm tra lại quyền trong transaction, chủ cũ nhận `403 APARTMENT_NOT_OWNED`. BE không tạo xe hoặc đơn trong trường hợp này.
 - **Request.** Body bắt buộc `apartmentId`, `licensePlate`, `vehicleType` và `requestedStartDate` dạng ngày, từ hôm nay trở đi theo giờ Việt Nam. `brand` tùy chọn tối đa 100 ký tự và `color` tối đa 50 ký tự. Hai field này chấp nhận `null`.
 - **Response.** `201` với `data` là `ParkingRegistration` có `status: "PENDING"`.
 - **Lỗi.** `400 INVALID_INPUT`, `403 APARTMENT_NOT_OWNED`, `409 REGISTRATION_EXISTS` nếu xe đã có đăng ký chờ hoặc đã duyệt, hoặc `409 VEHICLE_TYPE_MISMATCH` nếu biển số đã gắn với loại xe khác.
 
 ### `GET /parking-registrations`
 
-- **Quyền.** `ADMIN` xem tất cả. `HOMEOWNER` xem đăng ký do tài khoản mình gửi.
+- **Quyền.** `ADMIN` xem tất cả. `HOMEOWNER` chỉ xem đăng ký mình đã nộp và vé tháng của các đơn đó, kể cả sau khi chuyển căn. Bộ lọc `status` áp dụng trong phạm vi này.
 - **Request.** Query tùy chọn `status` nhận `PENDING`, `APPROVED`, `REJECTED`, `CANCELLED`, `ENDED`. Không cần body.
-- **Response.** `200` với `data` là mảng `ParkingRegistration`, mới nhất trước, có `monthlyPasses` ở mỗi đăng ký.
+- **Response.** `200` với `data` là mảng `ParkingRegistration`, mới nhất trước. Mỗi đơn có `monthlyPasses`, `apartmentId` và `apartmentNumber` của căn dùng khi đăng ký. Quyền gọi API chi tiết căn vẫn theo lần gán chủ hiện hành.
 - **Lỗi.** `400 INVALID_INPUT` nếu giá trị `status` sai.
 
 ### `POST /parking-registrations/{registrationId}/review`
@@ -937,9 +937,9 @@ Ví dụ request khi kỹ thuật viên phát hiện thiết bị hỏng.
 ### `POST /parking-registrations/{registrationId}/monthly-passes`
 
 - **Quyền.** `ADMIN`.
-- **Request.** Path `registrationId`. Body bắt buộc `period` dạng `YYYY-MM`. Đăng ký phải `APPROVED`.
+- **Request.** Path `registrationId`. Body bắt buộc `period` dạng `YYYY-MM`. Đăng ký phải `APPROVED`. Kỳ sớm nhất là tháng chứa `requestedStartDate` theo lịch Việt Nam.
 - **Response.** `201` khi cấp mới hoặc `200` nếu tháng đó đã có vé. `data` là cả `ParkingRegistration`, vé nằm trong `monthlyPasses`. Vé có hiệu lực từ 00:00 ngày đầu kỳ đến trước 00:00 ngày đầu tháng sau theo giờ Việt Nam.
-- **Lỗi.** `400 INVALID_INPUT`, `404 REGISTRATION_NOT_FOUND`, `409 REGISTRATION_NOT_APPROVED`.
+- **Lỗi.** `400 INVALID_INPUT` nếu kỳ thiếu, sai định dạng hoặc quá sớm. Với kỳ quá sớm, `error.fields` chứa `{"field":"period","reason":"BEFORE_REQUESTED_START_MONTH"}`. Các lỗi khác gồm `404 REGISTRATION_NOT_FOUND` và `409 REGISTRATION_NOT_APPROVED`.
 
 ### `GET /parking-areas`
 
@@ -958,7 +958,7 @@ Ví dụ request khi kỹ thuật viên phát hiện thiết bị hỏng.
 
 - **Quyền.** `ADMIN`, `GUARD`.
 - **Request.** Body bắt buộc `licensePlate` và `areaId`. Bổ sung `vehicleType` khi xe chưa có trong hệ thống. `spaceCode` là mã ô đỗ tùy chọn, tối đa 50 ký tự hoặc `null`.
-- **Response.** `201` với `data` là `ParkingSession` mới. Backend chọn `MONTHLY` nếu có vé tháng hiệu lực khi xe vào, hoặc vé lượt theo loại xe. `fee` và `exitTime` là `null` tại thời điểm này.
+- **Response.** `201` với `data` là `ParkingSession` mới. Backend chọn `MONTHLY` nếu có vé tháng hợp lệ khi xe vào. Vé cũ có kỳ trước tháng của `requestedStartDate` vẫn nằm trong lịch sử nhưng bị bỏ qua khi xe vào. Xe thiếu vé hợp lệ nhận vé lượt theo loại xe. `fee` và `exitTime` là `null` tại thời điểm này.
 - **Lỗi.** `400 INVALID_INPUT`, gồm trường hợp thiếu `vehicleType` khi biển số chưa có hồ sơ. `409` với một trong các mã `VEHICLE_ALREADY_INSIDE`, `AREA_FULL`, `WRONG_AREA`, `AREA_CLOSED`, `AREA_NOT_FOUND`, `SPACE_UNAVAILABLE`.
 
 Ví dụ request ghi xe máy vào và chưa biết ô đỗ.
