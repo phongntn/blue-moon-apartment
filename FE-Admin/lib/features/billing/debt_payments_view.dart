@@ -120,10 +120,25 @@ class _DebtPaymentsViewState extends State<DebtPaymentsView> {
     }
   }
 
+  Future<void> _openMultiPaymentModal(List<InvoiceSummary> payableInvoices) async {
+    final created = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => CreateMultiPaymentModal(
+        apiClient: widget.apiClient,
+        payableInvoices: payableInvoices,
+      ),
+    );
+    if (created == true && mounted) _loadAll();
+  }
+
   @override
   Widget build(BuildContext context) {
     final unpaidInvoices = _invoices
         .where((i) => (int.tryParse(i.outstandingAmount) ?? 0) > 0)
+        .toList();
+    final payableInvoices = _invoices
+        .where((i) => (int.tryParse(i.payableAmount) ?? 0) > 0)
         .toList();
     final totalOutstanding = unpaidInvoices.fold<int>(
       0,
@@ -259,6 +274,16 @@ class _DebtPaymentsViewState extends State<DebtPaymentsView> {
                     onPressed: _loading ? null : _loadAll,
                     icon: const Icon(Icons.refresh, size: 16),
                     label: const Text('Làm mới'),
+                  ),
+                  FilledButton.icon(
+                    onPressed: (_loading || payableInvoices.isEmpty)
+                        ? null
+                        : () => _openMultiPaymentModal(payableInvoices),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF263852),
+                    ),
+                    icon: const Icon(Icons.payments_outlined, size: 16),
+                    label: const Text('Thanh toán nhiều hóa đơn'),
                   ),
                 ],
               ),
