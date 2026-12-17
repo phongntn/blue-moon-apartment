@@ -1,7 +1,7 @@
 import express from "express";
 import {
     createAccountController,
-    lockAccountController,
+    updateAccountStatusController,
     listAccountsController,
 } from "../controllers/account.controller.ts";
 import { disableCaching } from "../middleware/disable-caching.ts";
@@ -25,7 +25,7 @@ export function createAccountRouter(authService: AuthService) {
         disableCaching,
         requireAuth,
         parseJson,
-        lockAccountController,
+        updateAccountStatusController,
     );
 
     router.get(

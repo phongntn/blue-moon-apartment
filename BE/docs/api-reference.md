@@ -201,9 +201,9 @@ Backend bỏ khoảng trắng hai đầu của `username`, `displayName`, `email
 
 - **Quyền.** `ADMIN`.
 
-- **Request.** `id` trên path là ID của tài khoản `HOMEOWNER`. Body chỉ có field bắt buộc `status` với giá trị `"LOCKED"`.
+- **Request.** `id` trên path là ID của tài khoản `HOMEOWNER`. Body chỉ có field bắt buộc `status` với giá trị `"LOCKED"` hoặc `"ACTIVE"`.
 
-- **Response `200`.** `data` gồm `id`, `username`, `displayName`, `role: "HOMEOWNER"` và `status: "LOCKED"`. Gửi lại khi tài khoản đã khóa vẫn trả `200`. Khóa tài khoản thu hồi các phiên của tài khoản đó.
+- **Response `200`.** `data` gồm `id`, `username`, `displayName`, `role: "HOMEOWNER"` và trạng thái yêu cầu trong `status`. Gửi lại trạng thái hiện tại vẫn trả `200`. Khi khóa, các phiên bị thu hồi. Khi mở khóa, chủ nhà đăng nhập lại để nhận phiên mới.
 
 - **Lỗi.** `400 INVALID_INPUT` khi ID hoặc trạng thái sai. `404 ACCOUNT_NOT_FOUND` khi tài khoản không tồn tại hoặc sai vai trò. `409 ACCOUNT_STATUS_CONFLICT` nếu tài khoản đang `INACTIVE`.
 

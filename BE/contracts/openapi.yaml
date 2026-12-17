@@ -699,10 +699,10 @@ paths:
         patch:
             operationId: lockHomeownerAccount
             tags: [Accounts]
-            summary: Khóa tài khoản chủ nhà
+            summary: Khóa hoặc mở khóa tài khoản chủ nhà
             description: >
-                Chỉ ADMIN được khóa. Gửi lại yêu cầu với tài khoản đã LOCKED vẫn thành công.
-                Sau khi khóa, token của tài khoản nhận 401 ở các API yêu cầu xác thực.
+                Chỉ ADMIN được đổi trạng thái giữa ACTIVE và LOCKED. Gửi lại trạng thái hiện tại
+                trả 200. Khóa thu hồi phiên. Mở khóa cho phép đăng nhập lại và giữ nguyên phiên đã thu hồi.
             parameters:
                 - $ref: "#/components/parameters/AccountId"
             requestBody:
@@ -714,16 +714,16 @@ paths:
                             additionalProperties: false
                             required: [status]
                             properties:
-                                status: { type: string, const: LOCKED }
-                        example: { status: LOCKED }
+                                status: { type: string, enum: [ACTIVE, LOCKED] }
+                        example: { status: ACTIVE }
             responses:
                 "200":
-                    description: Tài khoản chủ nhà đang ở trạng thái LOCKED.
+                    description: Tài khoản chủ nhà ở trạng thái yêu cầu.
                     content:
                         application/json:
                             schema: { $ref: "#/components/schemas/HomeownerAccountResponse" }
                             example:
-                                data: { id: "12", username: linh, displayName: Linh mẫu, role: HOMEOWNER, status: LOCKED }
+                                data: { id: "12", username: linh, displayName: Linh mẫu, role: HOMEOWNER, status: ACTIVE }
                 "400": { $ref: "#/components/responses/InvalidBody" }
                 "401": { $ref: "#/components/responses/Unauthorized" }
                 "403": { $ref: "#/components/responses/OperationForbidden" }
@@ -1278,6 +1278,115 @@ paths:
                     content:
                         application/json:
                             schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /invoices/{invoiceId}/payment-due-reminder:
+        post:
+            operationId: deliverPaymentDueReminder
+            tags: [Alerts]
+            summary: ADMIN gửi nhắc hạn thủ công cho một hóa đơn căn hộ
+            description: >
+                Chọn hóa đơn ISSUED đến hạn theo ngày Việt Nam và còn nợ sau
+                các khoản phân bổ SUCCEEDED. Một alert cho mỗi hóa đơn.
+                Sau chuyển chủ, gửi lại sẽ thêm chủ hiệu lực vào cùng alert.
+                Nếu receipt đang PENDING hoặc FAILED, gửi lại sẽ phân phối vào inbox.
+                Thao tác dùng inbox trong app và không gửi push.
+            parameters:
+                - name: invoiceId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            responses:
+                "200":
+                    description: Kết quả gửi hoặc lý do bỏ qua
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data: { $ref: "#/components/schemas/PaymentReminderResult" }
+                "400": { $ref: "#/components/responses/InvalidBody" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: INVOICE_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /alerts:
+        get:
+            operationId: listMyAlerts
+            tags: [Alerts]
+            summary: Hộp thư nhắc hạn của HOMEOWNER
+            description: >
+                Chỉ trả mục đã phân phối cho chính tài khoản, chưa được đóng,
+                còn nợ và thuộc căn đang có quyền theo lịch sở hữu.
+                Mục đã đọc vẫn hiện khi đáp ứng các điều kiện trên.
+            responses:
+                "200":
+                    description: Danh sách nhắc hạn
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/PaymentReminder" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /alerts/{id}/receipt:
+        patch:
+            operationId: markMyAlertRead
+            tags: [Alerts]
+            summary: HOMEOWNER ghi nhận đã đọc
+            description: Gửi lặp trả thời điểm đọc lần đầu. Mục ngoài quyền xem trả cùng lỗi 404 như ID không tồn tại.
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            additionalProperties: false
+                            required: [read]
+                            properties:
+                                read: { type: boolean, const: true }
+                        example: { read: true }
+            responses:
+                "200":
+                    description: Receipt của tài khoản hiện tại
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: object
+                                        required: [id, readAt]
+                                        properties:
+                                            id: { $ref: "#/components/schemas/BlueMoonId" }
+                                            readAt: { type: string, format: date-time }
+                "400": { $ref: "#/components/responses/InvalidBody" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: ALERT_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "413": { $ref: "#/components/responses/PayloadTooLarge" }
                 "500": { $ref: "#/components/responses/InternalError" }
 
     /payments:
@@ -2097,6 +2206,40 @@ paths:
                     content:
                         application/json:
                             schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /operation-map/floors/{floor}:
+        get:
+            operationId: getOperationMapFloor
+            tags: [Operation map]
+            summary: Bản đồ vận hành theo tầng dành cho ADMIN
+            description: >
+                Mã căn và thiết bị khớp asset theo đúng chữ hoa và chữ thường.
+                Tầng hợp lệ không có căn hoặc thiết bị riêng trả các mảng rỗng.
+                Thiết bị toàn tòa xuất hiện trên tầng có dữ liệu. Cảnh báo FIRE
+                chưa xử lý được ghép bằng sourceReference và facilityCode.
+            parameters:
+                - name: floor
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      pattern: '^(0|B?[1-9][0-9]{0,9})$'
+                  description: 0 là tầng trệt. 1 là tầng 1. B1 là tầng hầm -1. Số tầng phải nằm trong giới hạn int32.
+                  example: B1
+            responses:
+                "200":
+                    description: Dữ liệu bản đồ tầng
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data: { $ref: "#/components/schemas/OperationMapFloor" }
+                "400": { $ref: "#/components/responses/InvalidBody" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
                 "500": { $ref: "#/components/responses/InternalError" }
 
     /parking-registrations:
@@ -3163,6 +3306,84 @@ components:
                 fee: { type: [string, "null"], description: Đồng; null khi xe chưa ra }
                 collectedAmount: { type: [string, "null"] }
                 receiptNumber: { type: [string, "null"], description: Có khi thu tiền, ví dụ PX-000002 }
+
+        OperationMapFloor:
+            type: object
+            required: [floor, apartments, facilities, fireAlerts]
+            properties:
+                floor: { type: string, example: B1 }
+                apartments:
+                    type: array
+                    items: { $ref: "#/components/schemas/OperationMapApartment" }
+                facilities:
+                    type: array
+                    items: { $ref: "#/components/schemas/OperationMapFacility" }
+                fireAlerts:
+                    type: array
+                    items: { $ref: "#/components/schemas/OperationMapFireAlert" }
+        OperationMapApartment:
+            type: object
+            required: [id, apartmentNumber, currentOwner]
+            properties:
+                id: { $ref: "#/components/schemas/BlueMoonId" }
+                apartmentNumber: { type: string, example: A101 }
+                currentOwner:
+                    type: [object, "null"]
+                    required: [id, displayName]
+                    properties:
+                        id: { $ref: "#/components/schemas/BlueMoonId" }
+                        displayName: { type: string }
+        OperationMapFacility:
+            type: object
+            required: [facilityCode, name, scope, currentStatus, latestStatusChange]
+            properties:
+                facilityCode: { type: string, example: ELV-01 }
+                name: { type: string }
+                scope: { type: string, enum: [FLOOR, BUILDING] }
+                currentStatus: { type: string, enum: [OPERATIONAL, MAINTENANCE, BROKEN, OUT_OF_SERVICE] }
+                latestStatusChange:
+                    type: [object, "null"]
+                    required: [id, status, changedAt]
+                    properties:
+                        id: { $ref: "#/components/schemas/BlueMoonId" }
+                        status: { type: string, enum: [OPERATIONAL, MAINTENANCE, BROKEN, OUT_OF_SERVICE] }
+                        changedAt: { type: string, format: date-time }
+        OperationMapFireAlert:
+            type: object
+            required: [id, title, severity, eventReference, facilityCode, detectedAt, isSimulated]
+            properties:
+                id: { $ref: "#/components/schemas/BlueMoonId" }
+                title: { type: string }
+                severity: { type: string, enum: [INFO, WARNING, CRITICAL] }
+                eventReference: { type: string }
+                facilityCode: { type: string }
+                detectedAt: { type: string, format: date-time }
+                isSimulated: { type: boolean }
+
+        PaymentReminderResult:
+            type: object
+            required: [outcome, alertId]
+            properties:
+                outcome:
+                    type: string
+                    enum: [DELIVERED, UNCHANGED, NOT_ELIGIBLE, NO_CURRENT_OWNER, ALERT_RESOLVED]
+                alertId:
+                    anyOf:
+                        - $ref: "#/components/schemas/BlueMoonId"
+                        - type: "null"
+        PaymentReminder:
+            type: object
+            required: [id, type, title, message, severity, invoiceId, dueDate, deliveredAt, readAt]
+            properties:
+                id: { $ref: "#/components/schemas/BlueMoonId" }
+                type: { type: string, const: PAYMENT_DUE }
+                title: { type: string }
+                message: { type: string }
+                severity: { type: string, enum: [INFO, WARNING, CRITICAL] }
+                invoiceId: { $ref: "#/components/schemas/BlueMoonId" }
+                dueDate: { type: string, format: date }
+                deliveredAt: { type: string, format: date-time }
+                readAt: { type: [string, "null"], format: date-time }
 
         Error:
             type: object
