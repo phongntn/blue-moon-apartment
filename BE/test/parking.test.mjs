@@ -153,6 +153,34 @@ describe("Parking registrations and monthly passes", () => {
         }), legacy);
     });
 
+    test("check-out charges a trip when the attached legacy pass was issued too early", async () => {
+        const { approved, period } = await approveNextMonth();
+        const { vehicle_id } = await app.prisma.parking_registration.findUniqueOrThrow({
+            where: { registration_id: BigInt(approved.id) },
+        });
+        const legacy = await app.prisma.monthly_pass.create({
+            data: {
+                registration_id: BigInt(approved.id), pass_number: randomUUID(),
+                valid_from: new Date(`${period}-01T00:00:00+07:00`),
+                valid_until: new Date(`${approved.requestedStartDate}T00:00:00+07:00`),
+            },
+        });
+        const ticket = await app.prisma.ticket_type.findUniqueOrThrow({ where: { ticket_code: "MONTHLY" } });
+        const visit = await app.prisma.parking_session.create({
+            data: {
+                vehicle_id, parking_area_id: BigInt(areaId), ticket_type_id: ticket.ticket_type_id,
+                monthly_pass_id: legacy.monthly_pass_id, checked_in_by_account_id: BigInt(guard.user.id),
+                entry_time: legacy.valid_from,
+            },
+        });
+        const exitPath = `/parking-sessions/${visit.parking_session_id}/check-out`;
+        const exit = await app.ok(200, "POST", exitPath, options(guard));
+        assert.equal(exit.fee, "30000");
+        assert.equal(exit.collectedAmount, "30000");
+        assert.ok(exit.receiptNumber);
+        assert.deepEqual(await app.ok(200, "POST", exitPath, options(guard)), exit);
+    });
+
     test("January starts in December UTC, includes mid-month requests and is issued only once", async () => {
         const year = businessDate().getUTCFullYear() + 1;
         const approved = await approve(registration(await assignApartment(), `${year}-01-15`));

@@ -13,7 +13,9 @@ docker compose exec db psql -U blue_moon -d blue_moon
 
 Lần đầu trên volume trống, PostgreSQL chạy baseline → migration 002–015 theo thứ tự → `seed.sql`. Các lần khởi động sau dùng lại schema và dữ liệu trong volume. `docker compose down` giữ volume. PostgreSQL nghe trên `127.0.0.1:55432`. Nếu cổng đã được dùng, sao chép `.env.example` thành `.env` và sửa `BLUE_MOON_DB_PORT`.
 
-Migration 015 đồng bộ sức chứa và tọa độ với sơ đồ FE-Admin. B1 và B2 có 78 ô mỗi hầm, B3 có 75 ô. Ô dư được đánh dấu ngừng sử dụng và giữ liên kết với các lượt gửi cũ. Với volume đã áp migration 014, chạy migration 015 trong PowerShell từ thư mục hiện tại.
+Migration `014_parking_monthly_fee.sql` khai báo loại phí `PARKING_MONTHLY`. Migration 015 đồng bộ sức chứa và tọa độ với sơ đồ FE-Admin. B1 và B2 có 78 ô mỗi hầm, B3 có 75 ô. Ô dư được đánh dấu ngừng sử dụng và giữ liên kết với các lượt gửi cũ.
+
+Nếu volume đã từng dùng bản hầm thử nghiệm, đối chiếu loại phí `PARKING_MONTHLY` và cột `parking_space.retired_at` riêng. Khi chưa có loại phí, áp `014_parking_monthly_fee.sql`. Khi chưa có bố trí 78/78/75, áp `015_sync_car_basement_layout.sql`. Ví dụ PowerShell dưới đây áp migration 015 từ thư mục hiện tại.
 
 ```powershell
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
@@ -22,6 +24,8 @@ Get-Content -Raw -Encoding utf8 ./migrations/015_sync_car_basement_layout.sql |
 ```
 
 Thêm `--profile app` trước `up` để chạy cả backend trong Docker. API mặc định nghe trên `127.0.0.1:3000` và kết nối PostgreSQL qua địa chỉ `db:5432` trong mạng Compose. Có thể đổi cổng API trên máy bằng `BLUE_MOON_API_PORT` trong `.env`.
+
+Xem [hướng dẫn demo LAN](../../README.md#demo-desktop-và-android-qua-lan) để chạy project Compose riêng với PostgreSQL nội bộ.
 
 Chuỗi kết nối mặc định cho backend chạy trên cùng máy:
 
@@ -121,7 +125,7 @@ Ghi lại đường dẫn archive. Giữ backup ở nơi được phép lưu d�
 | 011 | Các cột loại xe/phí lượt, `uq_registration_active_vehicle` và `uq_pass_registration_month` |
 | 012 | Bảng `auth_session_used_refresh_token` lưu các hash refresh token đã đổi |
 | 013 | Trigger `apartment_status_history_apply` và partial unique index `uq_alert_payment_due_invoice` |
-| 014 | Ba khu `B1-CAR` đến `B3-CAR` có sức chứa 128 và các ô `C01` đến `C128` |
+| 014 | Loại phí `PARKING_MONTHLY` trong `blue_moon.fee_type` |
 | 015 | Cột `parking_space.retired_at` và sức chứa B1/B2/B3 lần lượt là 78/78/75 |
 
 ### Áp các migration còn thiếu

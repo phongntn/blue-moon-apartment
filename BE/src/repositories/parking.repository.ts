@@ -1,6 +1,6 @@
 import { prisma } from "../db.ts";
 import { Prisma } from "../generated/prisma/client.ts";
-import { parsePeriod, vietnamMonthStart } from "../utils/inputs.ts";
+import { monthlyPassPeriodStart, vietnamMonthStart } from "../utils/inputs.ts";
 import { findCurrentOwnershipForApartment, lockApartmentsForOwnership } from "./ownership.repository.ts";
 
 type Tx = Prisma.TransactionClient;
@@ -135,6 +135,8 @@ export function issuePass(input: PassInput) {
         );
         if (existing) return { kind: "ok", registration, isNew: false } as const;
 
+        // Serialize new passes with invoice issuance for this apartment.
+        await lockApartmentsForOwnership(tx, [registration.apartment.apartment_id]);
         await tx.monthly_pass.create({
             data: {
                 registration_id: input.registrationId,
@@ -172,6 +174,25 @@ export async function listAreas() {
     return areas.map(({ _count, ...area }) => ({ ...area, occupied: _count.parking_session }));
 }
 
+export async function listAreaSpaces(areaId: bigint) {
+    const rows = await prisma.$queryRaw<({
+        space_code: string;
+        allowed_vehicle_type: string;
+        operational_status: string;
+        occupancy_status: string;
+        map_x: Prisma.Decimal;
+        map_y: Prisma.Decimal;
+    } | { space_code: null })[]>`
+        SELECT s.space_code, s.allowed_vehicle_type, s.operational_status, s.occupancy_status, s.map_x, s.map_y
+        FROM blue_moon.parking_area a
+        LEFT JOIN blue_moon.parking_space_status s ON s.parking_area_id = a.parking_area_id
+        WHERE a.parking_area_id = ${areaId}
+        ORDER BY s.space_code
+    `;
+    if (rows.length === 0) return null;
+    return rows.filter((row) => row.space_code !== null);
+}
+
 // ---------- Xe vào, xe ra ----------
 
 const sessionSelect = {
@@ -191,25 +212,14 @@ const sessionSelect = {
 
 export type SessionRow = Prisma.parking_sessionGetPayload<{ select: typeof sessionSelect }>;
 
-function activePassWhere(vehicleId: bigint, at: Date): Prisma.monthly_passWhereInput {
-    return {
-        administrative_status: "ACTIVE",
-        valid_from: { lte: at },
-        valid_until: { gt: at },
-        parking_registration: { vehicle_id: vehicleId, status: "APPROVED" },
-    };
-}
-
-function findActivePass(tx: Tx, vehicleId: bigint, at: Date) {
-    return tx.monthly_pass.findFirst({
-        where: activePassWhere(vehicleId, at),
-        select: { monthly_pass_id: true },
-    });
-}
-
-async function findEntryPass(tx: Tx, vehicleId: bigint, at: Date) {
+async function findValidPass(tx: Tx, vehicleId: bigint, at: Date) {
     const active = await tx.monthly_pass.findMany({
-        where: activePassWhere(vehicleId, at),
+        where: {
+            administrative_status: "ACTIVE",
+            valid_from: { lte: at },
+            valid_until: { gt: at },
+            parking_registration: { vehicle_id: vehicleId, status: "APPROVED" },
+        },
         orderBy: { valid_from: "desc" },
         select: {
             monthly_pass_id: true,
@@ -219,10 +229,7 @@ async function findEntryPass(tx: Tx, vehicleId: bigint, at: Date) {
         },
     });
     return active.find((pass) => {
-        // The API's pass number preserves the intended calendar month when an older timestamp shifted.
-        const match = /^VT-(\d{4})(\d{2})-\d{6,}$/.exec(pass.pass_number);
-        const period = match ? parsePeriod(`${match[1]}-${match[2]}`) : null;
-        const start = period ? vietnamMonthStart(period) : pass.valid_from;
+        const start = monthlyPassPeriodStart(pass.pass_number, pass.valid_from);
         return start <= at && isAllowedMonth(start, pass.parking_registration.requested_start_date);
     });
 }
@@ -279,7 +286,7 @@ export async function checkIn(input: CheckInInput) {
                 vehicle = await tx.vehicle.create({ data: { license_plate: input.plate, vehicle_type: "CAR" } });
             }
             const now = new Date();
-            const pass = await findEntryPass(tx, vehicle.vehicle_id, now);
+            const pass = await findValidPass(tx, vehicle.vehicle_id, now);
             const ticket = await tx.ticket_type.findFirstOrThrow({
                 where: { ticket_code: pass ? "MONTHLY" : "TRIP_CAR" },
             });
@@ -332,9 +339,12 @@ export function checkOut(sessionId: bigint, actor: bigint) {
             });
             const now = new Date();
             // A monthly pass must still be valid at exit; otherwise the trip is charged.
-            const passStillValid = session.monthly_pass_id !== null && (await findActivePass(tx, session.vehicle_id, now)) !== null;
-            const trip = await tx.ticket_type.findFirstOrThrow({ where: { ticket_code: `TRIP_${session.vehicle.vehicle_type}` } });
-            const fee = passStillValid ? new Prisma.Decimal(0) : trip.trip_fee ?? new Prisma.Decimal(0);
+            const passStillValid = session.monthly_pass_id !== null &&
+                (await findValidPass(tx, session.vehicle_id, now)) !== undefined;
+            const trip = passStillValid ? null : await tx.ticket_type.findFirstOrThrow({
+                where: { ticket_code: `TRIP_${session.vehicle.vehicle_type}` },
+            });
+            const fee = trip?.trip_fee ?? new Prisma.Decimal(0);
             const charged = fee.greaterThan(0);
 
             await tx.parking_session.update({

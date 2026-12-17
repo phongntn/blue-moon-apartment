@@ -19,7 +19,7 @@ Blue Moon dùng PostgreSQL 18. Tên database local và schema ứng dụng đề
 | [Migration 011](../database/local-db/migrations/011_parking.sql) | Loại xe cho xe và khu đỗ; phí lượt ở loại vé; một đăng ký đang hiệu lực mỗi xe; một vé tháng mỗi tháng. |
 | [Migration 012](../database/local-db/migrations/012_auth_session_used_refresh_token.sql) | Lưu mọi hash refresh token đã đổi từ lúc nâng cấp và chép hash liền trước còn lưu của phiên cũ. |
 | [Migration 013](../database/local-db/migrations/013_apartment_status_alerts.sql) | Đồng bộ trạng thái căn hộ khi ghi lịch sử và giới hạn mỗi hóa đơn có tối đa một cảnh báo `PAYMENT_DUE`. |
-| [Migration 014](../database/local-db/migrations/014_car_basement_layout.sql) | Bố trí 384 ô tô trên ba hầm B1–B3, giữ liên kết của các ô B1 đã có và đóng khu xe máy cũ. |
+| [Migration 014](../database/local-db/migrations/014_parking_monthly_fee.sql) | Khai báo loại phí `PARKING_MONTHLY`. |
 | [Migration 015](../database/local-db/migrations/015_sync_car_basement_layout.sql) | Đồng bộ sức chứa và tọa độ với FE-Admin. B1/B2/B3 có 78/78/75 ô. Ô ngoài sơ đồ mang `retired_at` để giữ lịch sử và ngăn gán ô mới. |
 | [Seed](../database/local-db/seed.sql) | Tạo tài khoản, căn hộ, gán chủ và cư trú mẫu để kiểm tra. |
 | [Prisma schema](../prisma/schema.prisma) | Ánh xạ các bảng để code TypeScript truy vấn qua Prisma Client. |
@@ -61,6 +61,8 @@ Mỗi `fee_type` có nhiều `fee_rate`. `uq_fee_rate_open` giữ tối đa mộ
 ## Hóa đơn
 
 Backend chỉ tạo hóa đơn ở trạng thái `ISSUED` và lưu số lượng, đơn vị, đơn giá vào `invoice_item`. `line_amount` do PostgreSQL tính và làm tròn đến đồng từ migration 007. `invoice_number` là `UNIQUE` và có dạng `HD-YYYYMM-<mã căn>`, nên mỗi căn và kỳ chỉ có một hóa đơn thường kỳ. Khi phát hành, backend khóa hàng `apartment`, đọc lại chỉ số và đơn giá trong cùng transaction rồi mới ghi. Dòng điện nước trỏ tới `utility_reading`, và chỉ số đó bị khóa sửa khi hóa đơn đã phát hành. [Transaction phát hành](../src/repositories/invoice.repository.ts) · [Cách tính các dòng](../src/services/invoice.service.ts)
+
+Dòng phí vé tháng và khóa ngoại duy nhất `monthly_pass.invoice_item_id` được ghi trong cùng transaction phát hành. Cấp vé mới lấy khóa `FOR SHARE` trên căn để tuần tự với thao tác phát hành. Vé cấp sau hóa đơn giữ khóa ngoại rỗng để đối soát.
 
 ## Thanh toán
 

@@ -3,6 +3,17 @@ import '../../core/api_client.dart';
 import 'basement_plan.dart';
 import 'operations_models.dart';
 
+const _vietnamOffset = Duration(hours: 7);
+
+String _vietnamTimeLabel(String value) {
+  final timestamp = DateTime.tryParse(value);
+  if (timestamp == null) return value;
+  final date = timestamp.toUtc().add(_vietnamOffset);
+  String twoDigits(int value) => value.toString().padLeft(2, '0');
+  return '${twoDigits(date.day)}/${twoDigits(date.month)}/${date.year} '
+      '${twoDigits(date.hour)}:${twoDigits(date.minute)}';
+}
+
 class ParkingView extends StatefulWidget {
   final ApiClient apiClient;
   const ParkingView({super.key, required this.apiClient});
@@ -425,7 +436,8 @@ class _RegistrationsSubTabState extends State<_RegistrationsSubTab> {
                                             ),
                                           ),
                                           child: Text(
-                                            'Vé ${p.passNumber}: ${p.validFrom} -> ${p.validUntil} (${p.status})',
+                                            'Vé ${p.passNumber} · ${_vietnamTimeLabel(p.validFrom)} '
+                                            'đến trước ${_vietnamTimeLabel(p.validUntil)} (giờ VN) · ${p.status}',
                                             style: const TextStyle(
                                               fontSize: 11,
                                               color: Color(0xFF1D4ED8),
@@ -611,9 +623,13 @@ class _IssueMonthlyPassDialogState extends State<_IssueMonthlyPassDialog> {
   @override
   void initState() {
     super.initState();
-    final now = DateTime.now();
-    final month = now.month.toString().padLeft(2, '0');
-    _periodCtrl = TextEditingController(text: '${now.year}-$month');
+    final now = DateTime.now().toUtc().add(_vietnamOffset);
+    final requested = DateTime.tryParse(
+      '${widget.registration.requestedStartDate}T00:00:00Z',
+    );
+    final initial = requested != null && requested.isAfter(now) ? requested : now;
+    final month = initial.month.toString().padLeft(2, '0');
+    _periodCtrl = TextEditingController(text: '${initial.year}-$month');
   }
 
   @override
@@ -624,7 +640,7 @@ class _IssueMonthlyPassDialogState extends State<_IssueMonthlyPassDialog> {
 
   Future<void> _submit() async {
     final period = _periodCtrl.text.trim();
-    if (!RegExp(r'^\d{4}-\d{2}$').hasMatch(period)) {
+    if (!RegExp(r'^(?!0000)\d{4}-(0[1-9]|1[0-2])$').hasMatch(period)) {
       setState(() => _error = 'Kỳ vé phải theo định dạng YYYY-MM (VD: 2026-05).');
       return;
     }

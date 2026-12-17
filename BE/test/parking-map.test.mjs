@@ -1,78 +1,74 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
-import { test } from "node:test";
+import { randomBytes, randomUUID } from "node:crypto";
+import { after, before, describe, test } from "node:test";
 import { startHarness } from "./harness.mjs";
 
-test("car parking maps all 231 spaces and tracks visits at active and retired spaces", async (t) => {
-    const app = await startHarness();
-    t.after(app.close);
-    const { accessToken: token } = await app.signIn();
-    const { accessToken: homeownerToken } = await app.signIn("hung");
-    const mapPath = "/operation-map/basements";
-    await app.expectError(403, "FORBIDDEN", "GET", mapPath, { token: homeownerToken });
+describe("Parking space map", () => {
+    let app;
+    let admin;
+    let guard;
+    const options = (session, body) => ({ token: session.accessToken, body });
+    const mapPath = (areaId) => `/parking-areas/${areaId}/spaces`;
 
-    const map = () => app.ok(200, "GET", mapPath, { token });
-    const basements = await map();
-    assert.deepEqual(basements.map(({ floor }) => floor), ["B1", "B2", "B3"]);
-    assert.deepEqual(basements.map(({ capacity }) => capacity), [78, 78, 75]);
-    for (const { capacity, spaces } of basements) {
-        assert.deepEqual(spaces.map(({ code }) => code).sort(),
-            Array.from({ length: capacity }, (_, i) => `C${String(i + 1).padStart(2, "0")}`));
-        assert.equal(new Set(spaces.map(({ x, y }) => `${x},${y}`)).size, capacity);
+    before(async () => {
+        app = await startHarness();
+        admin = await app.signIn();
+        guard = await app.signIn("baove");
+    });
+    after(async () => { await app?.close(); });
+
+    async function createArea() {
+        const area = await app.prisma.parking_area.create({
+            data: { area_code: randomUUID(), area_name: "Space map fixture", floor_label: "B1", capacity: 3 },
+        });
+        return area.parking_area_id.toString();
     }
-    assert.deepEqual(basements[0].spaces.find(({ code }) => code === "C01"), {
-        code: "C01", x: 5.844, y: 76.084, status: "UNRECORDED", licensePlate: null,
-    });
-    assert.equal(basements[2].spaces.find(({ code }) => code === "C42").y, 407.273);
 
-    const areas = await app.ok(200, "GET", "/parking-areas", { token });
-    assert(areas.every(({ vehicleType }) => vehicleType === "CAR"));
-    const { id: areaId, capacity } = areas.find(({ code }) => code === "B2-CAR");
-    assert.equal(capacity, 78);
-    const plate = () => `T${randomBytes(5).toString("hex").toUpperCase()}`;
-    const licensePlate = plate();
-    const entry = "/parking-sessions/check-in";
-    await app.expectError(400, "INVALID_INPUT", "POST", entry, {
-        token, body: { areaId, licensePlate, vehicleType: "MOTORBIKE" },
-    });
-    await app.expectError(400, "INVALID_INPUT", "POST", "/parking-registrations", {
-        token: homeownerToken,
-        body: { apartmentId: "1", licensePlate, vehicleType: "MOTORBIKE", requestedStartDate: "2099-01-01" },
-    });
-    await app.expectError(409, "SPACE_UNAVAILABLE", "POST", entry, {
-        token, body: { areaId, licensePlate: plate(), vehicleType: "CAR", spaceCode: "C128" },
-    });
+    test("reports assigned occupancy separately from capacity before entry, inside and after exit", async () => {
+        const areaId = await createArea();
+        for (const [code, status] of [["P-01", "AVAILABLE"], ["P-02", "AVAILABLE"], ["P-03", "OUT_OF_SERVICE"]]) {
+            await app.prisma.parking_space.create({ data: {
+                parking_area_id: BigInt(areaId), space_code: code, allowed_vehicle_type: "CAR",
+                operational_status: status, map_x: "12.125", map_y: "50.500",
+            } });
+        }
+        const readMap = () => app.ok(200, "GET", mapPath(areaId), options(admin));
+        const available = async () => (await app.ok(200, "GET", "/parking-areas", options(guard))).find((area) => area.id === areaId).available;
+        const enter = (spaceCode) => app.ok(201, "POST", "/parking-sessions/check-in", options(guard, {
+            areaId, spaceCode, vehicleType: "CAR", licensePlate: randomBytes(6).toString("hex").toUpperCase(),
+        }));
+        const exit = (session) => app.ok(200, "POST", `/parking-sessions/${session.id}/check-out`, options(guard));
 
-    const assigned = await app.ok(201, "POST", entry, {
-        token, body: { areaId, licensePlate, vehicleType: "CAR", spaceCode: "C78" },
-    });
-    await app.expectError(409, "SPACE_UNAVAILABLE", "POST", entry, {
-        token, body: { areaId, licensePlate: plate(), vehicleType: "CAR", spaceCode: "C78" },
-    });
-    const unassigned = await app.ok(201, "POST", entry, {
-        token, body: { areaId, licensePlate: plate(), vehicleType: "CAR" },
-    });
-    const parkedOnRetiredSpace = await app.ok(201, "POST", entry, {
-        token, body: { areaId, licensePlate: plate(), vehicleType: "CAR" },
-    });
-    const retiredSpace = await app.prisma.parking_space.findFirstOrThrow({
-        where: { parking_area_id: BigInt(areaId), space_code: "C128", retired_at: { not: null } },
-    });
-    await app.prisma.parking_space_usage.create({
-        data: { parking_session_id: BigInt(parkedOnRetiredSpace.id), parking_space_id: retiredSpace.parking_space_id },
-    });
-    const b2 = (await map()).find(({ floor }) => floor === "B2");
-    assert.equal(b2.occupied, 3);
-    assert.equal(b2.unassigned, 1);
-    assert.deepEqual(b2.spaces.find(({ code }) => code === "C78"), {
-        code: "C78", x: 736.364, y: 344.615, status: "OCCUPIED", licensePlate,
+        const initial = await readMap();
+        assert.deepEqual(initial, ["P-01", "P-02", "P-03"].map((code) => ({
+            code, vehicleType: "CAR", operationalStatus: code === "P-03" ? "OUT_OF_SERVICE" : "AVAILABLE",
+            occupancyStatus: "UNRECORDED_OCCUPANCY", mapX: 12.125, mapY: 50.5,
+        })));
+        assert.equal(await available(), 3);
+        const unassigned = await enter();
+        assert.deepEqual(await readMap(), initial);
+        assert.equal(await available(), 2);
+        const assigned = await enter("P-01");
+        assert.deepEqual(await readMap(), [{ ...initial[0], occupancyStatus: "OCCUPIED" }, ...initial.slice(1)]);
+        assert.equal(await available(), 1);
+        await exit(assigned);
+        assert.deepEqual(await readMap(), initial);
+        assert.equal(await available(), 2);
+        await exit(unassigned);
+        assert.equal(await available(), 3);
     });
 
-    for (const { id } of [assigned, unassigned, parkedOnRetiredSpace]) {
-        await app.ok(200, "POST", `/parking-sessions/${id}/check-out`, { token });
-    }
-    const cleared = (await map()).find(({ floor }) => floor === "B2");
-    assert.equal(cleared.occupied, 0);
-    assert.equal(cleared.unassigned, 0);
-    assert.equal(cleared.spaces.find(({ code }) => code === "C78").status, "UNRECORDED");
+    test("distinguishes an empty area from a missing area and restricts access", async () => {
+        const areaId = await createArea();
+        const path = mapPath(areaId);
+        for (const session of [admin, guard]) assert.deepEqual(await app.ok(200, "GET", path, options(session)), []);
+        const unauthenticated = await app.request("GET", path);
+        assert.equal(unauthenticated.status, 401);
+        for (const username of ["hung", "kythuat"]) {
+            await app.expectError(403, "FORBIDDEN", "GET", path, options(await app.signIn(username)));
+        }
+        for (const missing of ["bogus", "9223372036854775807"]) {
+            await app.expectError(404, "AREA_NOT_FOUND", "GET", mapPath(missing), options(admin));
+        }
+    });
 });
