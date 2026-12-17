@@ -5,6 +5,7 @@ import {
     createRegistration,
     issuePass,
     listAreas,
+    listAreaSpaces,
     listRegistrations,
     listSessions,
     reviewRegistration,
@@ -170,6 +171,24 @@ export async function getAreas(user: UserProfile) {
             capacity: a.capacity,
             occupied: a.occupied,
             available: Math.max(a.capacity - a.occupied, 0),
+        })),
+    } as const;
+}
+
+export async function getAreaSpaces(user: UserProfile, rawAreaId: unknown) {
+    if (!isGate(user)) return { kind: "forbidden" } as const;
+    const areaId = parseId(rawAreaId);
+    const spaces = areaId === null ? null : await listAreaSpaces(areaId);
+    if (!spaces) return { kind: "map-area-not-found" } as const;
+    return {
+        kind: "ok",
+        data: spaces.map((space) => ({
+            code: space.space_code,
+            vehicleType: space.allowed_vehicle_type,
+            operationalStatus: space.operational_status,
+            occupancyStatus: space.occupancy_status,
+            mapX: space.map_x.toNumber(),
+            mapY: space.map_y.toNumber(),
         })),
     } as const;
 }

@@ -23,11 +23,9 @@ import type { UserProfile } from "./auth.service.ts";
 import { calculateAmount } from "./fee.service.ts";
 
 const invoiceStatuses = ["ISSUED", "CANCELLED", "DRAFT"];
+const monthlyPassFee = "PARKING_MONTHLY";
 
-/**
- * How each fee code is measured for one apartment and period. Fee types with
- * another code are not billed on the monthly invoice yet.
- */
+/** Fees calculated from floor area or utility readings. */
 const billedFees = [
     { feeCode: "MANAGEMENT", basis: "area" },
     { feeCode: "ELECTRICITY", basis: "reading" },
@@ -45,7 +43,7 @@ function monthLabel(period: Date) {
     return `${month}/${year}`;
 }
 
-/** Prices one apartment for one period from readings, area and the rates in effect on the 1st. */
+/** Prices area, readings and monthly passes using the rates in effect on the 1st. */
 export function buildInvoiceLines(inputs: BillingInputs, period: Date) {
     const lines: InvoiceLineDraft[] = [];
     const missing: { feeCode: string; reason: string }[] = [];
@@ -85,6 +83,25 @@ export function buildInvoiceLines(inputs: BillingInputs, period: Date) {
             unitPrice: rate.unit_price,
             utilityReadingId: reading.reading_id,
         });
+    }
+    if (inputs.monthlyPasses.length > 0) {
+        const feeType = inputs.feeTypes.find((type) => type.fee_code === monthlyPassFee);
+        const rate = pickRateForPeriod(inputs.rates.get(monthlyPassFee), period);
+        if (!feeType || !rate) {
+            missing.push({ feeCode: monthlyPassFee, reason: "RATE_MISSING" });
+        } else {
+            for (const pass of inputs.monthlyPasses) {
+                lines.push({
+                    feeTypeId: feeType.fee_type_id,
+                    description: `${feeType.fee_name} ${monthLabel(period)} (${pass.pass_number})`,
+                    quantity: new Prisma.Decimal(1),
+                    unit: rate.unit,
+                    unitPrice: rate.unit_price,
+                    utilityReadingId: null,
+                    monthlyPassId: pass.monthly_pass_id,
+                });
+            }
+        }
     }
     return { lines, missing };
 }
@@ -141,19 +158,25 @@ function invoiceSummary(row: InvoiceRow) {
     };
 }
 
+function storedLineData(item: InvoiceRow["invoice_item"][number]) {
+    return {
+        feeCode: item.fee_type.fee_code,
+        description: item.description,
+        quantity: item.quantity.toFixed(3),
+        unit: item.unit,
+        unitPrice: item.unit_price.toFixed(4),
+        amount: money(item.line_amount ?? lineAmount(item.quantity, item.unit_price)),
+        utilityReadingId: item.utility_reading_id?.toString() ?? null,
+    };
+}
+
 function invoiceDetail(row: InvoiceRow) {
     return {
         ...invoiceSummary(row),
         lines: row.invoice_item.map((item) => ({
             id: item.invoice_item_id.toString(),
-            feeCode: item.fee_type.fee_code,
             feeName: item.fee_type.fee_name,
-            description: item.description,
-            quantity: item.quantity.toFixed(3),
-            unit: item.unit,
-            unitPrice: item.unit_price.toFixed(4),
-            amount: money(item.line_amount ?? lineAmount(item.quantity, item.unit_price)),
-            utilityReadingId: item.utility_reading_id?.toString() ?? null,
+            ...storedLineData(item),
         })),
     };
 }
@@ -187,8 +210,8 @@ export async function previewInvoice(user: UserProfile, rawApartmentId: unknown,
     const loaded = await previewInputs(apartmentId, period, numberFor);
     if (!loaded) return { kind: "apartment-not-found" } as const;
 
-    const { lines, missing } = buildInvoiceLines(loaded.inputs, period);
-    const items = lines.map((line) => ({
+    const { lines, missing } = loaded.existing ? { lines: [], missing: [] } : buildInvoiceLines(loaded.inputs, period);
+    const items = loaded.existing ? loaded.existing.invoice_item.map(storedLineData) : lines.map((line) => ({
         feeCode: loaded.inputs.feeTypes.find((type) => type.fee_type_id === line.feeTypeId)!.fee_code,
         description: line.description,
         quantity: line.quantity.toFixed(3),
@@ -197,7 +220,7 @@ export async function previewInvoice(user: UserProfile, rawApartmentId: unknown,
         amount: money(lineAmount(line.quantity, line.unitPrice)),
         utilityReadingId: line.utilityReadingId?.toString() ?? null,
     }));
-    const total = lines.reduce((sum, line) => sum.plus(lineAmount(line.quantity, line.unitPrice)), new Prisma.Decimal(0));
+    const total = items.reduce((sum, item) => sum.plus(item.amount), new Prisma.Decimal(0));
 
     return {
         kind: "ok",
@@ -206,8 +229,8 @@ export async function previewInvoice(user: UserProfile, rawApartmentId: unknown,
             apartmentNumber: loaded.inputs.apartment.apartment_number,
             period: formatPeriod(period),
             invoiceNumber: numberFor(loaded.inputs.apartment.apartment_number),
-            issuedInvoiceId: loaded.existingId?.toString() ?? null,
-            issuable: loaded.existingId === null && missing.length === 0 && lines.length > 0,
+            issuedInvoiceId: loaded.existing?.invoice_id.toString() ?? null,
+            issuable: loaded.existing === null && missing.length === 0 && lines.length > 0,
             missing,
             lines: items,
             totalAmount: money(total),

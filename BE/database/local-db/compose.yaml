@@ -25,6 +25,7 @@ services:
             - ./migrations/011_parking.sql:/docker-entrypoint-initdb.d/011_parking.sql:ro
             - ./migrations/012_auth_session_used_refresh_token.sql:/docker-entrypoint-initdb.d/012_auth_session_used_refresh_token.sql:ro
             - ./migrations/013_apartment_status_alerts.sql:/docker-entrypoint-initdb.d/013_apartment_status_alerts.sql:ro
+            - ./migrations/014_parking_monthly_fee.sql:/docker-entrypoint-initdb.d/014_parking_monthly_fee.sql:ro
             - ./seed.sql:/docker-entrypoint-initdb.d/900_seed.sql:ro
         healthcheck:
             test:

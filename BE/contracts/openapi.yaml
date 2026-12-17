@@ -6,6 +6,14 @@ info:
 servers:
     - url: http://127.0.0.1:3000/api/v1
       description: Backend local
+    - url: http://{lanHost}:{apiPort}/api/v1
+      description: Backend demo với cấu hình Compose LAN
+      variables:
+          lanHost:
+              default: "192.168.1.20"
+              description: Thay bằng IPv4 LAN của laptop demo
+          apiPort:
+              default: "3000"
 
 security:
     - bearerAuth: []
@@ -1149,7 +1157,9 @@ paths:
             tags: [Invoices]
             summary: Xem trước hóa đơn của căn cho một kỳ
             description: >-
-                Chỉ ADMIN. Tính từng dòng phí từ diện tích, chỉ số và đơn giá có hiệu lực ngày 1 của kỳ, không ghi dữ liệu.
+                Chỉ ADMIN. Tính phí từ diện tích, chỉ số, vé tháng và đơn giá có hiệu lực ngày 1 của kỳ.
+                Mỗi vé ACTIVE bắt đầu trong kỳ theo giờ Việt Nam và chưa liên kết hóa đơn có một dòng PARKING_MONTHLY.
+                Mỗi dòng dùng một đơn vị theo biểu giá cấu hình. Nếu kỳ đã có hóa đơn, trả các dòng đã lưu của hóa đơn đó.
                 `issuable` là false khi thiếu chỉ số hoặc đơn giá (`missing`) hoặc kỳ đã có hóa đơn (`issuedInvoiceId`).
             parameters:
                 - $ref: "#/components/parameters/ResidencyApartmentId"
@@ -1180,6 +1190,8 @@ paths:
             summary: Phát hành hóa đơn của căn cho một kỳ
             description: >-
                 Chỉ ADMIN. Tính lại các dòng như bản xem trước và lưu hóa đơn ISSUED cùng số lượng, đơn vị, đơn giá đã dùng.
+                Dòng PARKING_MONTHLY và liên kết tới vé được ghi trong cùng transaction. Vé cấp sau khi kỳ đã có hóa đơn
+                vẫn có thể được cấp và dùng theo hiệu lực, còn khoản phí chờ quy trình xử lý riêng.
                 Mỗi căn và kỳ có một hóa đơn với số `HD-YYYYMM-<mã căn>`. Phát hành lại cùng kỳ trả `200` với hóa đơn đã có.
                 `dueDate` mặc định là ngày 15 tháng sau kỳ, hoặc 15 ngày sau hôm nay nếu mốc đó đã qua.
             parameters:
@@ -2462,6 +2474,41 @@ paths:
                 "403": { $ref: "#/components/responses/OperationForbidden" }
                 "500": { $ref: "#/components/responses/InternalError" }
 
+    /parking-areas/{areaId}/spaces:
+        get:
+            operationId: listParkingAreaSpaces
+            tags: [Parking]
+            summary: Bản đồ ô đỗ theo khu
+            description: >-
+                ADMIN, GUARD. Trả các ô của khu theo mã ô, kèm trạng thái vận hành và trạng thái ghi nhận có xe.
+                UNRECORDED_OCCUPANCY nghĩa là chưa ghi nhận xe ở ô. Các lượt chưa gán ô vẫn chiếm sức chứa trong
+                GET /parking-areas. Tọa độ theo hệ tọa độ sơ đồ của khu.
+            parameters:
+                - name: areaId
+                  in: path
+                  required: true
+                  schema: { type: string, pattern: '^[1-9][0-9]{0,18}$' }
+            responses:
+                "200":
+                    description: Danh sách ô. Khu chưa khai báo ô có danh sách rỗng.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/ParkingSpace" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: AREA_NOT_FOUND khi mã khu sai hoặc khu không tồn tại
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
     /parking-sessions:
         get:
             operationId: listParkingSessions
@@ -3280,6 +3327,17 @@ components:
                 capacity: { type: integer }
                 occupied: { type: integer }
                 available: { type: integer }
+
+        ParkingSpace:
+            type: object
+            required: [code, vehicleType, operationalStatus, occupancyStatus, mapX, mapY]
+            properties:
+                code: { type: string }
+                vehicleType: { type: string, examples: [CAR, MOTORBIKE] }
+                operationalStatus: { type: string, enum: [AVAILABLE, OUT_OF_SERVICE] }
+                occupancyStatus: { type: string, enum: [OCCUPIED, UNRECORDED_OCCUPANCY] }
+                mapX: { type: number }
+                mapY: { type: number }
 
         ParkingSession:
             type: object

@@ -60,6 +60,7 @@ Các path trong bảng tính từ `/api/v1`.
 | `POST /parking-registrations/{registrationId}/review` | `ADMIN` | `200`, duyệt hoặc từ chối. |
 | `POST /parking-registrations/{registrationId}/monthly-passes` | `ADMIN` | Từ tháng của `requestedStartDate`. Cấp mới trả `201`, cấp lại cùng kỳ trả `200`. |
 | `GET /parking-areas` | `ADMIN`, `GUARD`, `HOMEOWNER` | `200`, sức chứa, số xe đang gửi, số chỗ trống. |
+| `GET /parking-areas/{areaId}/spaces` | `ADMIN`, `GUARD` | `200`, mã ô, loại xe, trạng thái và tọa độ sơ đồ của khu. |
 | `GET /parking-sessions` | `ADMIN`, `GUARD` | `200`, lượt gửi theo `open`, `areaId`, `licensePlate`. |
 | `POST /parking-sessions/check-in` | `ADMIN`, `GUARD` | `201`, lượt gửi mới. |
 | `POST /parking-sessions/{sessionId}/check-out` | `ADMIN`, `GUARD` | `200`, kết thúc lượt gửi và số tiền thu. |
@@ -159,8 +160,8 @@ Trong dữ liệu cư trú, `id` là ID lần cư trú, còn `resident.id` là I
 ## Lập và xem hóa đơn
 
 - Mỗi căn có một hóa đơn thường kỳ cho mỗi tháng, số hóa đơn là `HD-YYYYMM-<mã căn>`, ví dụ `HD-202607-A102`. Số này dùng để nhận diện hóa đơn trùng.
-- Hóa đơn gồm phí quản lý (diện tích × đơn giá m2), tiền điện và tiền nước (lượng tiêu thụ × đơn giá). Đơn giá là đơn giá có hiệu lực vào ngày 1 của kỳ. Mỗi dòng làm tròn đến đồng; tổng là tổng các dòng.
-- Desktop gọi `GET .../invoice-preview?period=` để hiển thị từng dòng, số lượng, đơn giá và tổng. Nếu `missing` có phần tử thì thiếu chỉ số hoặc đơn giá, hãy nhập trước khi phát hành. Nếu `issuedInvoiceId` có giá trị thì kỳ đã phát hành.
+- Hóa đơn gồm phí quản lý (diện tích × đơn giá m²), tiền điện và nước (lượng tiêu thụ × đơn giá) và một dòng `PARKING_MONTHLY` cho mỗi vé đủ điều kiện. Đơn giá lấy theo ngày 1 của kỳ. Tổng cộng các dòng đã làm tròn đến đồng.
+- Desktop gọi `GET .../invoice-preview?period=` để hiển thị từng dòng, số lượng, đơn giá và tổng. Xem `missing` để xác định chỉ số hoặc đơn giá cần bổ sung. Khi `issuedInvoiceId` có giá trị, API trả các dòng đã lưu của hóa đơn đó.
 - `POST .../invoices` tính lại ngay lúc phát hành rồi lưu số lượng, đơn vị, đơn giá và thành tiền của từng dòng. Đổi biểu phí về sau không làm đổi hóa đơn này. Chỉ số điện nước đã vào hóa đơn bị khóa sửa.
 - Nhấn phát hành hai lần, hoặc hai Admin phát hành cùng lúc, đều chỉ tạo một hóa đơn; request sau nhận `200` với hóa đơn đã có. Gửi `dueDate` khác hóa đơn đã có trả `409 INVOICE_ALREADY_ISSUED`.
 - Chủ nhà thấy hóa đơn của các căn đang sở hữu, kể cả các kỳ trước khi nhận căn. Chủ cũ không còn xem được sau khi chuyển chủ. Hóa đơn ngoài quyền trả `404 INVOICE_NOT_FOUND`.
@@ -207,7 +208,8 @@ Trong dữ liệu cư trú, `id` là ID lần cư trú, còn `resident.id` là I
 - Vai trò mới `GUARD` (bảo vệ), tài khoản mẫu `baove`. Bảo vệ chỉ dùng API xe vào, xe ra, lượt gửi và khu đỗ.
 - Biển số được chuẩn hóa: viết hoa, bỏ khoảng trắng, dấu chấm, dấu gạch. `30a-123.45` và `30A12345` là cùng một xe.
 - Sau khi chuyển căn, người nộp vẫn xem được đơn và vé tháng của mình. Chủ mới xem các đơn do chính mình nộp. Phần chọn căn khi tạo đơn dùng danh sách căn đang được gán. Khi gặp `403 APARTMENT_NOT_OWNED`, tải lại danh sách căn.
-- Admin chỉ cấp vé cho đơn đã duyệt. Khi từ chối đơn, Admin phải nhập lý do. Nếu `requestedStartDate` là ngày 15/01 thì kỳ sớm nhất là tháng 1 cùng năm. Chọn tháng 12 năm trước trả `400 INVALID_INPUT` với lý do `BEFORE_REQUESTED_START_MONTH` ở `period`. Vé hiện có hiệu lực trọn tháng theo giờ Việt Nam và chưa nối vào hóa đơn.
+- Admin chỉ cấp vé cho đơn đã duyệt. Khi từ chối đơn, Admin phải nhập lý do. Nếu `requestedStartDate` là ngày 15/01 thì kỳ sớm nhất là tháng 1 cùng năm. Chọn tháng 12 năm trước trả `400 INVALID_INPUT` với lý do `BEFORE_REQUESTED_START_MONTH` ở `period`. Vé có hiệu lực trọn tháng theo giờ Việt Nam. Công nợ và hiệu lực vé theo hai quy tắc riêng.
+- Bản đồ của Admin và bảo vệ đọc `GET /parking-areas/{areaId}/spaces`. `UNRECORDED_OCCUPANCY` nghĩa là chưa ghi nhận xe ở ô. Lấy sức chứa còn lại của khu từ `GET /parking-areas`.
 - Xe vào: bảo vệ chọn khu (`areaId`), nhập biển số, ô đỗ nếu biết. Backend tự chọn vé: còn vé tháng hợp lệ thì `MONTHLY`, không thì vé lượt theo loại xe. Xe lần đầu vào phải gửi `vehicleType`. Khu chỉ nhận đúng loại xe. Xe chưa ra thì không vào lại được (`VEHICLE_ALREADY_INSIDE`). Khu đầy trả `AREA_FULL`; số xe trong khu tính cả xe không ghi ô đỗ.
 - Xe ra: gọi theo `sessionId` (tìm bằng `GET /parking-sessions?open=true&licensePlate=...`). Vé tháng còn hiệu lực lúc ra thì miễn phí. Vé lượt, hoặc vé tháng hết hạn trong lúc gửi, thu một lượt: ô tô 30.000, xe máy 5.000, tiền mặt, có số phiếu `PX-...`. Gọi lại xe ra cho lượt đã ra trả cùng kết quả, không thu lần hai.
 - Hai xe tranh chỗ cuối cùng được xử lý lần lượt: một xe vào, xe kia nhận `AREA_FULL`.
