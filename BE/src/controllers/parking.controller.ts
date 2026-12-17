@@ -25,6 +25,8 @@ function sendResult(response: Response, result: ParkingResult) {
         case "vehicle-type-mismatch":
             return sendError(response, 409, "VEHICLE_TYPE_MISMATCH", "This plate is already recorded with another vehicle type.",
                 [{ field: "vehicleType", reason: "MISMATCH" }]);
+        case "car-only":
+            return sendError(response, 409, "CAR_ONLY", "Parking passes are available for cars only.");
         case "registration-exists":
             return sendError(response, 409, "REGISTRATION_EXISTS", "This vehicle already has a pending or approved registration.",
                 [{ field: "licensePlate", reason: "ALREADY_REGISTERED" }]);

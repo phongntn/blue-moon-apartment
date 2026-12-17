@@ -27,7 +27,6 @@ class _CreateParkingRegistrationScreenState
   late final ParkingService _parkingService;
 
   String? _selectedApartmentId;
-  String _vehicleType = 'MOTORBIKE';
   DateTime _startDate = DateTime.now();
 
   bool _isSubmitting = false;
@@ -90,7 +89,6 @@ class _CreateParkingRegistrationScreenState
       final created = await _parkingService.createRegistration(
         apartmentId: _selectedApartmentId!,
         licensePlate: _plateController.text,
-        vehicleType: _vehicleType,
         requestedStartDate: _formatIsoDate(_startDate),
         brand: _brandController.text,
         color: _colorController.text,
@@ -142,7 +140,7 @@ class _CreateParkingRegistrationScreenState
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
-        title: const Text('Đăng ký gửi xe tháng'),
+        title: const Text('Đăng ký gửi ô tô theo tháng'),
         backgroundColor: Colors.white,
         foregroundColor: const Color(0xFF1E293B),
         elevation: 0,
@@ -222,32 +220,6 @@ class _CreateParkingRegistrationScreenState
                             : null,
                       ),
                       const SizedBox(height: 16),
-                      DropdownButtonFormField<String>(
-                        initialValue: _vehicleType,
-                        decoration: const InputDecoration(
-                          labelText: 'Loại phương tiện *',
-                          border: OutlineInputBorder(),
-                          prefixIcon: Icon(Icons.directions_car_outlined),
-                        ),
-                        items: const [
-                          DropdownMenuItem(
-                            value: 'MOTORBIKE',
-                            child: Text('Xe máy (MOTORBIKE)'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'CAR',
-                            child: Text('Ô tô (CAR)'),
-                          ),
-                        ],
-                        onChanged: _isSubmitting
-                            ? null
-                            : (val) {
-                                if (val != null) {
-                                  setState(() => _vehicleType = val);
-                                }
-                              },
-                      ),
-                      const SizedBox(height: 16),
                       TextFormField(
                         controller: _plateController,
                         enabled: !_isSubmitting,
@@ -313,7 +285,7 @@ class _CreateParkingRegistrationScreenState
                         textInputAction: TextInputAction.next,
                         decoration: const InputDecoration(
                           labelText: 'Hãng xe / Dòng xe (tùy chọn)',
-                          hintText: 'Ví dụ: Honda Vision, Toyota Vios...',
+                          hintText: 'Ví dụ: Toyota Vios',
                           border: OutlineInputBorder(),
                         ),
                       ),

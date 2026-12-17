@@ -168,6 +168,114 @@ paths:
                 "401": { $ref: "#/components/responses/Unauthorized" }
                 "500": { $ref: "#/components/responses/InternalError" }
 
+    /operation-map/floors/{floor}:
+        get:
+            operationId: getOperationMapFloor
+            tags: [Apartments]
+            summary: Đọc mặt bằng vận hành theo tầng
+            description: >
+                Chỉ ADMIN. Căn được ghép theo mã A{tầng}{vị trí hai chữ số}.
+                Thang máy ELV-01 đến ELV-06 dùng chung các tầng. Camera CAM-{tầng hai chữ số}-{vị trí hai chữ số}
+                và chuông BC-{tầng hai chữ số}-{vị trí hai chữ số} được ghép riêng từng tầng.
+                Vị trí chưa có bản ghi được bỏ khỏi danh sách. Cảnh báo cháy đang mở được ghép qua source_reference.
+            parameters:
+                - name: floor
+                  in: path
+                  required: true
+                  schema: { type: integer, minimum: 6, maximum: 25 }
+            responses:
+                "200":
+                    description: Căn hộ, chủ nhà hiện tại và các thiết bị đã liên kết
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: object
+                                        required: [floorNumber, apartments, devices]
+                                        properties:
+                                            floorNumber: { type: integer }
+                                            apartments:
+                                                type: array
+                                                items:
+                                                    allOf:
+                                                        - $ref: "#/components/schemas/ApartmentSummary"
+                                                        - type: object
+                                                          required: [slot, ownerName]
+                                                          properties:
+                                                              slot: { type: integer, minimum: 1, maximum: 18 }
+                                                              ownerName: { type: [string, "null"] }
+                                            devices:
+                                                type: array
+                                                items:
+                                                    type: object
+                                                    required: [slot, code, type, name, location, status, installedOn, statusChangedAt, statusNote, fireEvent]
+                                                    properties:
+                                                        slot: { type: integer, minimum: 1, maximum: 6 }
+                                                        code: { type: string }
+                                                        type: { type: string, enum: [ELEVATOR, CAMERA, FIRE_SAFETY] }
+                                                        name: { type: string }
+                                                        location: { type: string }
+                                                        status: { type: string }
+                                                        installedOn: { type: [string, "null"], format: date }
+                                                        statusChangedAt: { type: [string, "null"], format: date-time }
+                                                        statusNote: { type: [string, "null"] }
+                                                        fireEvent:
+                                                            type: [object, "null"]
+                                                            required: [reference, detectedAt, simulated]
+                                                            properties:
+                                                                reference: { type: string }
+                                                                detectedAt: { type: string, format: date-time }
+                                                                simulated: { type: boolean }
+                "400":
+                    description: Tầng ngoài phạm vi 6 đến 25
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/Forbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /operation-map/basements:
+        get:
+            operationId: getOperationMapBasements
+            tags: [Parking]
+            summary: Đọc sơ đồ hầm ô tô B1–B3
+            description: Chỉ ADMIN. Tọa độ là góc trên trái của ô trong khung sơ đồ 900 × 652.
+            responses:
+                "200":
+                    description: Sức chứa, lượt xe đang mở và vị trí ô đỗ theo tầng hầm
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items:
+                                            type: object
+                                            required: [floor, capacity, status, occupied, unassigned, spaces]
+                                            properties:
+                                                floor: { type: string, enum: [B1, B2, B3] }
+                                                capacity: { type: integer, minimum: 0 }
+                                                status: { type: string, enum: [ACTIVE, CLOSED, MAINTENANCE] }
+                                                occupied: { type: integer, minimum: 0 }
+                                                unassigned: { type: integer, minimum: 0, description: Lượt xe đang mở chưa có vị trí ô trên sơ đồ }
+                                                spaces:
+                                                    type: array
+                                                    items:
+                                                        type: object
+                                                        required: [code, x, y, status, licensePlate]
+                                                        properties:
+                                                            code: { type: string, example: C01 }
+                                                            x: { type: number }
+                                                            y: { type: number }
+                                                            status: { type: string, enum: [UNRECORDED, OCCUPIED, OUT_OF_SERVICE] }
+                                                            licensePlate: { type: [string, "null"] }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/Forbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
     /apartments:
         get:
             operationId: listApartments
@@ -2105,7 +2213,7 @@ paths:
             tags: [Parking]
             summary: Chủ nhà đăng ký gửi xe tháng
             description: >-
-                Chỉ HOMEOWNER, cho căn đang sở hữu. Biển số được viết hoa và bỏ khoảng trắng, dấu chấm, dấu gạch
+                Chỉ HOMEOWNER, cho căn đang sở hữu và phương tiện là ô tô. Biển số được viết hoa và bỏ khoảng trắng, dấu chấm, dấu gạch
                 (`30a-123.45` thành `30A12345`). Một xe chỉ có một đăng ký đang chờ hoặc đã duyệt.
             requestBody:
                 required: true
@@ -2117,7 +2225,7 @@ paths:
                             properties:
                                 apartmentId: { $ref: "#/components/schemas/BlueMoonId" }
                                 licensePlate: { type: string, example: 30A-123.45 }
-                                vehicleType: { $ref: "#/components/schemas/VehicleType" }
+                                vehicleType: { type: string, const: CAR }
                                 brand: { type: [string, "null"], maxLength: 100 }
                                 color: { type: [string, "null"], maxLength: 50 }
                                 requestedStartDate: { type: string, format: date, description: Không trước hôm nay }
@@ -2211,7 +2319,7 @@ paths:
                             schema: { $ref: "#/components/schemas/Error" }
                 "409":
                     description: >-
-                        REGISTRATION_NOT_PENDING
+                        REGISTRATION_NOT_PENDING; CAR_ONLY khi duyệt đăng ký xe cũ khác loại ô tô.
                     content:
                         application/json:
                             schema: { $ref: "#/components/schemas/Error" }
@@ -2223,7 +2331,7 @@ paths:
             tags: [Parking]
             summary: Admin cấp vé tháng
             description: >-
-                Chỉ ADMIN, với đăng ký APPROVED. Vé có hiệu lực từ 00:00 ngày 1 tới 00:00 ngày 1 tháng sau, giờ Việt Nam.
+                Chỉ ADMIN, với đăng ký ô tô ở trạng thái APPROVED. Vé có hiệu lực từ 00:00 ngày 1 tới 00:00 ngày 1 tháng sau, giờ Việt Nam.
                 Mỗi tháng một vé; cấp lại cùng tháng trả `200` và không tạo thêm.
             parameters:
                 - name: registrationId
@@ -2269,7 +2377,7 @@ paths:
                             schema: { $ref: "#/components/schemas/Error" }
                 "409":
                     description: >-
-                        REGISTRATION_NOT_APPROVED
+                        REGISTRATION_NOT_APPROVED; CAR_ONLY khi đăng ký cũ thuộc loại xe khác.
                     content:
                         application/json:
                             schema: { $ref: "#/components/schemas/Error" }
@@ -2338,8 +2446,8 @@ paths:
             tags: [Parking]
             summary: Ghi nhận xe vào
             description: >-
-                ADMIN, GUARD. Xe có vé tháng còn hiệu lực nhận vé MONTHLY, xe khác nhận vé lượt theo loại xe. Xe lần
-                đầu vào cần `vehicleType`. Các lượt vào cùng khu được xử lý lần lượt nên không vượt sức chứa.
+                ADMIN, GUARD. Ô tô có vé tháng còn hiệu lực nhận vé MONTHLY; ô tô gửi lượt nhận vé TRIP_CAR. Xe lần
+                đầu vào cần `vehicleType: CAR`. Các lượt vào cùng khu được xử lý lần lượt nên không vượt sức chứa.
             requestBody:
                 required: true
                 content:
@@ -2350,7 +2458,7 @@ paths:
                             properties:
                                 licensePlate: { type: string }
                                 areaId: { $ref: "#/components/schemas/BlueMoonId" }
-                                vehicleType: { $ref: "#/components/schemas/VehicleType" }
+                                vehicleType: { type: string, const: CAR }
                                 spaceCode: { type: [string, "null"], description: Ô đỗ nếu biết, ví dụ C01 }
             responses:
                 "201":
@@ -2367,7 +2475,7 @@ paths:
                 "403": { $ref: "#/components/responses/OperationForbidden" }
                 "409":
                     description: >-
-                        VEHICLE_ALREADY_INSIDE; AREA_FULL; WRONG_AREA; AREA_CLOSED; AREA_NOT_FOUND; SPACE_UNAVAILABLE.
+                        VEHICLE_ALREADY_INSIDE; AREA_FULL; WRONG_AREA; AREA_CLOSED; AREA_NOT_FOUND; SPACE_UNAVAILABLE; VEHICLE_TYPE_MISMATCH.
                     content:
                         application/json:
                             schema: { $ref: "#/components/schemas/Error" }

@@ -28,7 +28,6 @@ class ParkingService {
   Future<ParkingRegistration> createRegistration({
     required String apartmentId,
     required String licensePlate,
-    required String vehicleType,
     required String requestedStartDate,
     String? brand,
     String? color,
@@ -41,7 +40,7 @@ class ParkingService {
       body: {
         'apartmentId': apartmentId,
         'licensePlate': licensePlate.trim(),
-        'vehicleType': vehicleType,
+        'vehicleType': 'CAR',
         'requestedStartDate': requestedStartDate,
         'brand': (trimmedBrand == null || trimmedBrand.isEmpty)
             ? null
