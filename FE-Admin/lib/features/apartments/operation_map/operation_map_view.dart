@@ -34,7 +34,9 @@ class _OperationMapViewState extends State<OperationMapView> {
   }
 
   Future<MapFloor> _loadFloor(int floor) async {
-    final response = await widget.apiClient.get('/operation-map/floors/$floor');
+    final response = await widget.apiClient.get(
+      '/operation-map/floors/$floor/layout',
+    );
     return MapFloor.fromJson(response['data'] as Map<String, dynamic>);
   }
 

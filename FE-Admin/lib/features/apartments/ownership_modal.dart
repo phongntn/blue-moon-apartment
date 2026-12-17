@@ -22,18 +22,57 @@ class _OwnershipModalState extends State<OwnershipModal> {
   final _formKey = GlobalKey<FormState>();
   final _accountIdCtrl = TextEditingController();
   final _reasonCtrl = TextEditingController();
+  final _searchCtrl = TextEditingController();
 
   bool _submitting = false;
+  bool _searching = false;
   bool _ownershipConflict = false;
   String? _errorMessage;
+  List<AccountLookupItem> _accounts = const [];
 
   bool get _isTransfer => widget.apartment.currentOwnership != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _searchAccounts();
+  }
 
   @override
   void dispose() {
     _accountIdCtrl.dispose();
     _reasonCtrl.dispose();
+    _searchCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _searchAccounts() async {
+    setState(() => _searching = true);
+    final params = <String, String>{
+      'role': 'HOMEOWNER',
+      'status': 'ACTIVE',
+      'page': '1',
+      'pageSize': '20',
+    };
+    final q = _searchCtrl.text.trim();
+    if (q.isNotEmpty) params['q'] = q;
+    final query = Uri(queryParameters: params).query;
+
+    try {
+      final res = await widget.apiClient.get('/accounts?$query');
+      final raw = (res['data'] as List<dynamic>?) ?? const [];
+      if (!mounted) return;
+      setState(() {
+        _accounts = raw
+            .map((e) => AccountLookupItem.fromJson(e as Map<String, dynamic>))
+            .toList();
+      });
+    } catch (_) {
+      // Giữ danh sách trống nếu server chưa hỗ trợ hoặc không tra cứu được;
+      // quản trị viên vẫn nhập tay homeownerAccountId được.
+    } finally {
+      if (mounted) setState(() => _searching = false);
+    }
   }
 
   Future<void> _submit() async {
@@ -175,6 +214,82 @@ class _OwnershipModalState extends State<OwnershipModal> {
                   _buildErrorBanner(),
                   const SizedBox(height: 16),
                 ],
+
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFCBD5E1)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        'Tra cứu tài khoản Chủ nhà đang ACTIVE (BE-19)',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF1E293B),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _searchCtrl,
+                              enabled: !_ownershipConflict && !_submitting,
+                              onSubmitted: (_) => _searchAccounts(),
+                              decoration: const InputDecoration(
+                                isDense: true,
+                                hintText: 'Tìm theo tên, username hoặc email...',
+                                filled: true,
+                                fillColor: Colors.white,
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          OutlinedButton(
+                            onPressed: (_searching || _ownershipConflict || _submitting)
+                                ? null
+                                : _searchAccounts,
+                            child: Text(_searching ? 'Đang tìm...' : 'Tìm'),
+                          ),
+                        ],
+                      ),
+                      if (_accounts.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: _accounts.map((acc) {
+                            final isCurrent = _isTransfer &&
+                                acc.id == currentOwner?.homeownerAccountId;
+                            return ActionChip(
+                              label: Text(
+                                '#${acc.id} · ${acc.displayName} (${acc.username})'
+                                '${isCurrent ? ' [Đang giữ căn]' : ''}',
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                              onPressed: (isCurrent ||
+                                      _ownershipConflict ||
+                                      _submitting)
+                                  ? null
+                                  : () {
+                                      setState(() {
+                                        _accountIdCtrl.text = acc.id;
+                                      });
+                                    },
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
 
                 TextFormField(
                   controller: _accountIdCtrl,

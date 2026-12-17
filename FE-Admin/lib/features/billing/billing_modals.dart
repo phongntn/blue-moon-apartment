@@ -1027,3 +1027,343 @@ class _RejectPaymentModalState extends State<RejectPaymentModal> {
     );
   }
 }
+
+class CreateMultiPaymentModal extends StatefulWidget {
+  final ApiClient apiClient;
+  final List<InvoiceSummary> payableInvoices;
+
+  const CreateMultiPaymentModal({
+    super.key,
+    required this.apiClient,
+    required this.payableInvoices,
+  });
+
+  @override
+  State<CreateMultiPaymentModal> createState() =>
+      _CreateMultiPaymentModalState();
+}
+
+class _CreateMultiPaymentModalState extends State<CreateMultiPaymentModal> {
+  final _formKey = GlobalKey<FormState>();
+  String _method = 'BANK_TRANSFER';
+  late final TextEditingController _refCtrl;
+  final Set<String> _selectedIds = {};
+  final Map<String, TextEditingController> _amountCtrls = {};
+
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _refCtrl = TextEditingController(
+      text: 'ADM-MULTI-${DateTime.now().millisecondsSinceEpoch}',
+    );
+    for (final inv in widget.payableInvoices) {
+      _amountCtrls[inv.id] = TextEditingController(text: inv.payableAmount);
+    }
+  }
+
+  @override
+  void dispose() {
+    _refCtrl.dispose();
+    for (final c in _amountCtrls.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  int get _totalSelectedAmount {
+    var sum = 0;
+    for (final id in _selectedIds) {
+      final val = int.tryParse(_amountCtrls[id]?.text.trim() ?? '') ?? 0;
+      if (val > 0) sum += val;
+    }
+    return sum;
+  }
+
+  Future<void> _submit() async {
+    if (_selectedIds.isEmpty) {
+      setState(() => _error = 'Vui lòng chọn ít nhất 1 hóa đơn để thanh toán.');
+      return;
+    }
+    if (_selectedIds.length > 50) {
+      setState(() => _error = 'Mỗi giao dịch tối đa 50 hóa đơn.');
+      return;
+    }
+    if (!_formKey.currentState!.validate()) return;
+
+    final allocations = <Map<String, dynamic>>[];
+    for (final inv in widget.payableInvoices) {
+      if (!_selectedIds.contains(inv.id)) continue;
+      final amtText = _amountCtrls[inv.id]?.text.trim() ?? '';
+      final amt = int.tryParse(amtText);
+      final maxPayable = int.tryParse(inv.payableAmount) ?? 0;
+      if (amt == null || amt <= 0) {
+        setState(
+          () => _error =
+              'Số tiền phân bổ cho ${inv.invoiceNumber} phải là số nguyên dương.',
+        );
+        return;
+      }
+      if (amt > maxPayable) {
+        setState(
+          () => _error =
+              'Số tiền cho ${inv.invoiceNumber} vượt mức còn có thể thu ($maxPayable đ).',
+        );
+        return;
+      }
+      allocations.add({'invoiceId': inv.id, 'amount': amtText});
+    }
+
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+
+    try {
+      await widget.apiClient.post(
+        '/payments',
+        body: {
+          'reference': _refCtrl.text.trim(),
+          'method': _method,
+          'allocations': allocations,
+        },
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        if (e.code == 'PAYMENT_REFERENCE_USED') {
+          _error = 'Mã tham chiếu này đã được sử dụng cho giao dịch khác.';
+        } else if (e.code == 'ALLOCATION_REJECTED') {
+          final fieldHint = e.fields.isNotEmpty
+              ? e.fields.map((f) => '${f.field}: ${f.reason}').join('; ')
+              : e.message;
+          _error = 'Khoản phân bổ bị từ chối ($fieldHint).';
+        } else {
+          _error = e.message;
+        }
+      });
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Không thể tạo giao dịch gộp.');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: Color(0xFF94A3B8)),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 680, maxHeight: 720),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Thanh toán nhiều hóa đơn / Thanh toán một phần',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Chọn 1 hoặc nhiều hóa đơn còn khả năng thu và chỉnh số tiền phân bổ cho từng hóa đơn.',
+                  style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                ),
+                const SizedBox(height: 14),
+                if (_error != null) ...[
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF2F2),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: const Color(0xFFFCA5A5)),
+                    ),
+                    child: Text(
+                      _error!,
+                      style: const TextStyle(
+                        color: Color(0xFFB91C1C),
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        initialValue: _method,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          labelText: 'Phương thức thanh toán *',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'BANK_TRANSFER',
+                            child: Text('Chuyển khoản (BANK_TRANSFER)'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'CASH',
+                            child: Text('Tiền mặt (CASH)'),
+                          ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setState(() => _method = v);
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextFormField(
+                        controller: _refCtrl,
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          labelText: 'Mã tham chiếu (reference) *',
+                          border: OutlineInputBorder(),
+                        ),
+                        validator: (v) {
+                          final val = v?.trim() ?? '';
+                          if (!RegExp(r'^[A-Za-z0-9_-]{8,100}$')
+                              .hasMatch(val)) {
+                            return 'Từ 8–100 ký tự chữ, số, _, -.';
+                          }
+                          return null;
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Flexible(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFCBD5E1)),
+                    ),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: widget.payableInvoices.length,
+                      separatorBuilder: (_, _) =>
+                          const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                      itemBuilder: (context, idx) {
+                        final inv = widget.payableInvoices[idx];
+                        final checked = _selectedIds.contains(inv.id);
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          child: Row(
+                            children: [
+                              Checkbox(
+                                value: checked,
+                                onChanged: (v) {
+                                  setState(() {
+                                    if (v == true) {
+                                      _selectedIds.add(inv.id);
+                                    } else {
+                                      _selectedIds.remove(inv.id);
+                                    }
+                                  });
+                                },
+                              ),
+                              Expanded(
+                                flex: 3,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '${inv.invoiceNumber} (Căn ${inv.apartmentNumber ?? '-'})',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                    Text(
+                                      'Kỳ ${inv.period} · Tối đa: ${inv.payableAmount} đ',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: Color(0xFF64748B),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              SizedBox(
+                                width: 170,
+                                child: TextField(
+                                  controller: _amountCtrls[inv.id],
+                                  enabled: checked,
+                                  onChanged: (_) => setState(() {}),
+                                  decoration: const InputDecoration(
+                                    isDense: true,
+                                    labelText: 'Số tiền trả (đ)',
+                                    border: OutlineInputBorder(),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
+                  runSpacing: 8,
+                  children: [
+                    Text(
+                      'Đã chọn ${_selectedIds.length} hóa đơn · Tổng thu: $_totalSelectedAmount đ',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                        color: Color(0xFF1E3A5F),
+                      ),
+                    ),
+                    Wrap(
+                      spacing: 10,
+                      children: [
+                        OutlinedButton(
+                          onPressed: _saving
+                              ? null
+                              : () => Navigator.of(context).pop(false),
+                          child: const Text('Hủy'),
+                        ),
+                        FilledButton(
+                          onPressed: _saving ? null : _submit,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF263852),
+                          ),
+                          child: Text(
+                            _saving ? 'Đang tạo...' : 'Tạo giao dịch gộp',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -79,6 +79,26 @@ Mỗi hóa đơn có tối đa một cảnh báo `PAYMENT_DUE` trong `alert`. M�
 
 ## Gửi xe
 
+Với chủ nhà, BE lọc `parking_registration` và các `monthly_pass` đi kèm theo `submitted_by_account_id`. Tài khoản nộp gốc được giữ khi chuyển căn. Quyền tạo đơn dựa trên lần gán chủ còn hiệu lực của `apartment_id`. Khi tạo đơn, BE khóa căn bằng `FOR SHARE` rồi mới lấy giờ và kiểm tra lại chủ trong transaction `READ COMMITTED`. Nếu giao dịch chuyển chủ đã giữ khóa `FOR UPDATE`, yêu cầu tạo đơn phải đợi và đọc lại lần gán sau khi chuyển.
+
+`uq_registration_active_vehicle` giữ tối đa một đơn `PENDING` hoặc `APPROVED` cho mỗi xe. Khi cấp vé, BE khóa đơn, kiểm tra trạng thái và so sánh kỳ với tháng của `requested_start_date` theo giờ Việt Nam. `uq_pass_registration_month` chặn trùng cặp đăng ký và `valid_from`. Cấp lại cùng kỳ nhận vé cũ, kể cả khi số vé trùng nhưng mốc giờ cũ bị lệch.
+
+**Đối soát dữ liệu cũ.** [Kết nối Prisma](../src/db.ts) dùng UTC cho toàn bộ phiên để lưu đúng các mốc `timestamptz`. Ví dụ, đầu tháng 1 theo giờ Việt Nam là 17 giờ UTC ngày 31/12. Với vé cũ, check-in xét cả khoảng hiệu lực đã lưu và kỳ trong số vé chuẩn do API cấp. Vé đúng kỳ có thể tiếp tục dùng trong khoảng đã lưu kể từ đầu kỳ Việt Nam. Mốc đã lưu vẫn cần đối soát nếu từng dùng kết nối khác UTC. Truy vấn chỉ đọc sau liệt kê vé bắt đầu quá sớm hoặc lệch ranh giới tháng.
+
+```sql
+WITH periods AS (
+    SELECT p.monthly_pass_id, p.pass_number, r.requested_start_date,
+           p.valid_from AT TIME ZONE 'Asia/Ho_Chi_Minh' AS start_vn,
+           p.valid_until AT TIME ZONE 'Asia/Ho_Chi_Minh' AS end_vn
+    FROM blue_moon.monthly_pass p
+    JOIN blue_moon.parking_registration r USING (registration_id)
+)
+SELECT * FROM periods
+WHERE start_vn < date_trunc('month', requested_start_date::timestamp)
+   OR start_vn <> date_trunc('month', start_vn)
+   OR end_vn <> start_vn + interval '1 month';
+```
+
 `parking_session` là một lượt gửi; `exit_time` null nghĩa là xe còn trong bãi. `uq_vehicle_open_session` chặn một xe có hai lượt chưa ra. Khi xe vào, backend khóa dòng `parking_area` rồi đếm lượt chưa ra, nên các xe vào cùng khu xếp hàng và không vượt `capacity`. Ô đỗ ghi ở `parking_space_usage`; `uq_space_open_usage` chặn hai xe cùng một ô. Khi xe ra, backend khóa lượt gửi; lượt đã ra thì trả lại kết quả cũ. Phí lượt lấy từ `ticket_type.trip_fee`. [Transaction gửi xe](../src/repositories/parking.repository.ts)
 
 ## Sử dụng volume local

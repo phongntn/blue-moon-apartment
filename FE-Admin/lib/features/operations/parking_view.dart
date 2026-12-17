@@ -641,10 +641,16 @@ class _IssueMonthlyPassDialogState extends State<_IssueMonthlyPassDialog> {
       if (mounted) Navigator.pop(context, true);
     } on ApiException catch (e) {
       if (mounted) {
+        final periodReason = e.reasonFor('period');
         setState(() {
-          _error = e.code == 'REGISTRATION_NOT_APPROVED'
-              ? 'Hồ sơ chưa được duyệt (APPROVED).'
-              : e.message;
+          if (e.code == 'REGISTRATION_NOT_APPROVED') {
+            _error = 'Hồ sơ chưa được duyệt (APPROVED).';
+          } else if (periodReason == 'BEFORE_REQUESTED_START_MONTH') {
+            _error =
+                'Kỳ vé ($period) sớm hơn tháng bắt đầu đề nghị (${widget.registration.requestedStartDate}).';
+          } else {
+            _error = periodReason ?? e.message;
+          }
         });
       }
     } catch (_) {
@@ -669,6 +675,11 @@ class _IssueMonthlyPassDialogState extends State<_IssueMonthlyPassDialog> {
                 'Cấp vé tháng - ${widget.registration.licensePlate}',
                 style:
                     const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Ngày bắt đầu đề nghị: ${widget.registration.requestedStartDate}',
+                style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
               ),
               const SizedBox(height: 10),
               if (_error != null)

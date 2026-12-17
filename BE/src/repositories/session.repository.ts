@@ -10,13 +10,23 @@ const accountSelect = {
 } as const;
 
 export function createSession(accountId: bigint, refreshTokenHash: string, expiresAt: Date) {
-    return prisma.auth_session.create({
-        data: {
-            account_id: accountId,
-            refresh_token_hash: refreshTokenHash,
-            expires_at: expiresAt,
-        },
-        select: { session_id: true },
+    return prisma.$transaction(async (tx) => {
+        // Hold the account row from the last ACTIVE check through session insertion.
+        const [active] = await tx.$queryRaw<{ account_id: bigint }[]>`
+            SELECT account_id FROM blue_moon.user_account
+            WHERE account_id = ${accountId} AND status = 'ACTIVE'
+            FOR SHARE
+        `;
+        if (!active) return null;
+
+        return tx.auth_session.create({
+            data: {
+                account_id: accountId,
+                refresh_token_hash: refreshTokenHash,
+                expires_at: expiresAt,
+            },
+            select: { session_id: true },
+        });
     });
 }
 

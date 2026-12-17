@@ -59,6 +59,22 @@ class _AccountsViewState extends State<AccountsView> {
 
   final List<HomeownerAccountRecord> _sessionAccounts = [];
 
+  final _searchQueryCtrl = TextEditingController();
+  String? _filterRole = 'HOMEOWNER';
+  String? _filterStatus;
+  bool _searchingDirectory = false;
+  String? _directoryError;
+  List<HomeownerAccountRecord> _directoryAccounts = const [];
+  int _directoryTotal = 0;
+  int _page = 1;
+  static const int _pageSize = 20;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchDirectory(silent: true);
+  }
+
   @override
   void dispose() {
     _usernameCtrl.dispose();
@@ -67,7 +83,51 @@ class _AccountsViewState extends State<AccountsView> {
     _phoneCtrl.dispose();
     _passwordCtrl.dispose();
     _lockIdCtrl.dispose();
+    _searchQueryCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _fetchDirectory({bool silent = false, int? targetPage}) async {
+    final nextPage = targetPage ?? _page;
+    setState(() {
+      _searchingDirectory = true;
+      if (!silent) _directoryError = null;
+    });
+
+    final params = <String, String>{
+      'page': '$nextPage',
+      'pageSize': '$_pageSize',
+    };
+    if (_filterRole != null) params['role'] = _filterRole!;
+    if (_filterStatus != null) params['status'] = _filterStatus!;
+    final q = _searchQueryCtrl.text.trim();
+    if (q.isNotEmpty) params['q'] = q;
+    final query = Uri(queryParameters: params).query;
+
+    try {
+      final res = await widget.apiClient.get('/accounts?$query');
+      final raw = (res['data'] as List<dynamic>?) ?? const [];
+      final meta = res['meta'] as Map<String, dynamic>?;
+      if (!mounted) return;
+      setState(() {
+        _page = (meta?['page'] as num?)?.toInt() ?? nextPage;
+        _directoryAccounts = raw
+            .map(
+              (e) =>
+                  HomeownerAccountRecord.fromJson(e as Map<String, dynamic>),
+            )
+            .toList();
+        _directoryTotal = (meta?['total'] as num?)?.toInt() ?? raw.length;
+      });
+    } on ApiException catch (e) {
+      if (mounted && !silent) setState(() => _directoryError = e.message);
+    } catch (_) {
+      if (mounted && !silent) {
+        setState(() => _directoryError = 'Không thể tra cứu tài khoản.');
+      }
+    } finally {
+      if (mounted) setState(() => _searchingDirectory = false);
+    }
   }
 
   Future<void> _createAccount() async {
@@ -249,6 +309,8 @@ class _AccountsViewState extends State<AccountsView> {
                 ),
                 const SizedBox(height: 24),
                 _buildSessionAccountsSection(),
+                const SizedBox(height: 24),
+                _buildDirectorySection(),
               ],
             ),
           ),
@@ -513,6 +575,209 @@ class _AccountsViewState extends State<AccountsView> {
     );
   }
 
+  Widget _buildDirectorySection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Tra cứu tài khoản trong hệ thống (BE-19 · Tổng: $_directoryTotal)',
+          style: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            color: Color(0xFF1E293B),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: const Color(0xFFCBD5E1)),
+          ),
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SizedBox(
+                width: 240,
+                child: TextField(
+                  controller: _searchQueryCtrl,
+                  onSubmitted: (_) => _fetchDirectory(targetPage: 1),
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    labelText: 'Từ khóa (username, tên, email)',
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 170,
+                child: DropdownButtonFormField<String?>(
+                  initialValue: _filterRole,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    labelText: 'Vai trò',
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(),
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: null, child: Text('Tất cả')),
+                    DropdownMenuItem(
+                        value: 'HOMEOWNER', child: Text('HOMEOWNER')),
+                    DropdownMenuItem(value: 'ADMIN', child: Text('ADMIN')),
+                    DropdownMenuItem(
+                        value: 'TECHNICIAN', child: Text('TECHNICIAN')),
+                    DropdownMenuItem(value: 'GUARD', child: Text('GUARD')),
+                  ],
+                  onChanged: (v) {
+                    setState(() => _filterRole = v);
+                    _fetchDirectory(targetPage: 1);
+                  },
+                ),
+              ),
+              SizedBox(
+                width: 160,
+                child: DropdownButtonFormField<String?>(
+                  initialValue: _filterStatus,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    labelText: 'Trạng thái',
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(),
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: null, child: Text('Tất cả')),
+                    DropdownMenuItem(value: 'ACTIVE', child: Text('ACTIVE')),
+                    DropdownMenuItem(value: 'LOCKED', child: Text('LOCKED')),
+                    DropdownMenuItem(
+                        value: 'INACTIVE', child: Text('INACTIVE')),
+                  ],
+                  onChanged: (v) {
+                    setState(() => _filterStatus = v);
+                    _fetchDirectory(targetPage: 1);
+                  },
+                ),
+              ),
+              FilledButton.icon(
+                onPressed: _searchingDirectory
+                    ? null
+                    : () => _fetchDirectory(targetPage: 1),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF263852),
+                ),
+                icon: const Icon(Icons.search, size: 16),
+                label: Text(_searchingDirectory ? 'Đang tìm...' : 'Tra cứu'),
+              ),
+            ],
+          ),
+        ),
+        if (_directoryError != null) ...[
+          const SizedBox(height: 8),
+          _Banner(message: _directoryError!, isError: true),
+        ],
+        if (_directoryAccounts.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFCBD5E1)),
+            ),
+            child: Column(
+              children: _directoryAccounts
+                  .map(
+                    (acc) => Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      decoration: const BoxDecoration(
+                        border: Border(
+                          top: BorderSide(color: Color(0xFFE2E8F0)),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(flex: 1, child: Text('#${acc.id}')),
+                          Expanded(flex: 2, child: Text(acc.username)),
+                          Expanded(flex: 2, child: Text(acc.displayName)),
+                          Expanded(flex: 2, child: Text(acc.role)),
+                          Expanded(
+                            flex: 2,
+                            child: Text(
+                              acc.status,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: acc.status == 'ACTIVE'
+                                    ? const Color(0xFF15803D)
+                                    : const Color(0xFFB91C1C),
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            flex: 2,
+                            child: TextButton.icon(
+                              onPressed: () => _copyId(acc.id),
+                              icon: const Icon(Icons.copy, size: 15),
+                              label: const Text('Copy ID'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Builder(
+            builder: (context) {
+              final totalPages =
+                  (_directoryTotal / _pageSize).ceil().clamp(1, 999999);
+              return Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 10,
+                runSpacing: 8,
+                children: [
+                  Text(
+                    'Trang $_page / $totalPages ($_directoryTotal tài khoản)',
+                    style:
+                        const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      OutlinedButton(
+                        onPressed: (_searchingDirectory || _page <= 1)
+                            ? null
+                            : () => _fetchDirectory(targetPage: _page - 1),
+                        child: const Text('Trang trước'),
+                      ),
+                      OutlinedButton(
+                        onPressed: (_searchingDirectory || _page >= totalPages)
+                            ? null
+                            : () => _fetchDirectory(targetPage: _page + 1),
+                        child: const Text('Trang sau'),
+                      ),
+                    ],
+                  ),
+                ],
+              );
+            },
+          ),
+        ],
+      ],
+    );
+  }
+
   Widget _buildSessionAccountsSection() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -527,7 +792,7 @@ class _AccountsViewState extends State<AccountsView> {
         ),
         const SizedBox(height: 4),
         const Text(
-          'Backend hiện chưa cung cấp API liệt kê toàn bộ tài khoản — danh sách dưới đây lưu các tài khoản vừa tạo/cập nhật trong phiên này để bạn tiện sao chép ID.',
+          'Danh sách các tài khoản vừa tạo hoặc cập nhật trong phiên hiện tại để bạn tiện sao chép ID.',
           style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
         ),
         const SizedBox(height: 10),

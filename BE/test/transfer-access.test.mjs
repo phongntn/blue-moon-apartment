@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, describe, test } from "node:test";
+import { businessDate, formatDateOnly } from "../src/utils/inputs.ts";
 import { startHarness } from "./harness.mjs";
 
 const period = "2026-07";
@@ -198,6 +199,11 @@ describe("Access after ownership transfer", () => {
     test("queued homeowner writes recheck ownership after a concurrent transfer commits", async () => {
         const apartment = await prepareApartment();
         const payment = paymentInput([{ invoiceId: apartment.invoice.id, amount: "100" }]);
+        const parking = {
+            apartmentId: apartment.id, licensePlate: randomUUID().slice(-12).toUpperCase(),
+            vehicleType: "CAR", requestedStartDate: formatDateOnly(businessDate()),
+        };
+        const buyerParking = { ...parking, licensePlate: randomUUID().slice(-12).toUpperCase() };
         const operations = [];
 
         try {
@@ -217,8 +223,10 @@ describe("Access after ownership transfer", () => {
                     app.expectError(403, "APARTMENT_NOT_OWNED", "POST", "/service-requests", options(former, {
                         apartmentId: apartment.id, categoryId, title: "Queued feedback", description: "Submitted while ownership is changing.",
                     })),
+                    app.expectError(403, "APARTMENT_NOT_OWNED", "POST", "/parking-registrations", options(former, parking)),
+                    app.ok(201, "POST", "/parking-registrations", options(current, buyerParking)),
                 ]));
-                await app.waitForBlockedQueries(pid, "%blue_moon.apartment%FOR SHARE%", 2);
+                await app.waitForBlockedQueries(pid, "%blue_moon.apartment%FOR SHARE%", 4);
             }, { timeout: 6500 });
         } finally {
             const settled = (await Promise.all(operations)).flat();
@@ -228,5 +236,13 @@ describe("Access after ownership transfer", () => {
         }
         assert.equal(await app.prisma.payment.count({ where: { payment_reference: payment.reference } }), 0);
         assert.equal(await app.prisma.service_request.count({ where: { apartment_id: BigInt(apartment.id) } }), 0);
+        assert.equal(await app.prisma.vehicle.count({ where: { license_plate: parking.licensePlate } }), 0);
+        const registrations = await app.prisma.parking_registration.findMany({
+            where: { apartment_id: BigInt(apartment.id) },
+            select: { submitted_by_account_id: true, vehicle: { select: { license_plate: true } } },
+        });
+        assert.deepEqual(registrations, [{
+            submitted_by_account_id: BigInt(current.user.id), vehicle: { license_plate: buyerParking.licensePlate },
+        }]);
     });
 });

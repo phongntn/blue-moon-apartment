@@ -1496,4 +1496,456 @@ void main() {
     expect(find.text('Phí: 30000 đ · PX-000001'), findsOneWidget);
     expect(find.text('Xe ra bãi'), findsNothing);
   });
+
+  testWidgets(
+      'Admin BE-19 account lookup, BE-20 apartment status history, and parking start month guard',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    var saleStatus = 'UNSOLD';
+    var ownerId = null as String?;
+    final statusHistory = <Map<String, dynamic>>[];
+
+    final mockClient = MockClient((request) async {
+      final path = request.url.path;
+
+      if (path.endsWith('/auth/login')) {
+        return http.Response(
+          jsonEncode({
+            'data': {
+              'accessToken': 'acc-1',
+              'refreshToken': 'ref-1',
+              'user': {
+                'id': '1',
+                'username': 'admin',
+                'displayName': 'Quản trị viên',
+                'role': 'ADMIN',
+              },
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/accounts') && request.method == 'GET') {
+        return http.Response(
+          jsonEncode({
+            'data': [
+              {
+                'id': '5',
+                'username': 'lan',
+                'displayName': 'Lan',
+                'role': 'HOMEOWNER',
+                'status': 'ACTIVE',
+              },
+            ],
+            'meta': {'page': 1, 'pageSize': 20, 'total': 1},
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/apartments') && request.method == 'GET') {
+        return http.Response(
+          jsonEncode({
+            'data': [
+              {
+                'id': '103',
+                'apartmentNumber': 'A103',
+                'floorNumber': 1,
+                'area': '58.00',
+              },
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/apartments/103') && request.method == 'GET') {
+        return http.Response(
+          jsonEncode({
+            'data': {
+              'id': '103',
+              'apartmentNumber': 'A103',
+              'floorNumber': 1,
+              'area': '58.00',
+              'bedroomCount': 1,
+              'saleStatus': saleStatus,
+              'handoverStatus': 'NOT_HANDED_OVER',
+              'currentOwnership': ownerId == null
+                  ? null
+                  : {
+                      'assignmentId': '77',
+                      'homeownerAccountId': ownerId,
+                    },
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/apartments/103/residencies')) {
+        return http.Response(
+          jsonEncode({'data': []}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/apartments/103/status-history') &&
+          request.method == 'GET') {
+        return http.Response(
+          jsonEncode({'data': statusHistory}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/apartments/103/status') &&
+          request.method == 'POST') {
+        final payload = jsonDecode(request.body) as Map<String, dynamic>;
+        final prev = saleStatus;
+        saleStatus = payload['saleStatus'] as String;
+        final entry = {
+          'id': '11',
+          'changeType': 'SALE_STATUS',
+          'previousStatus': prev,
+          'newStatus': saleStatus,
+          'changedAt': '2026-12-14T09:00:00.000Z',
+        };
+        statusHistory.insert(0, entry);
+        return http.Response(
+          jsonEncode({
+            'data': {
+              'id': '103',
+              'saleStatus': saleStatus,
+              'handoverStatus': 'NOT_HANDED_OVER',
+              'change': entry,
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/apartments/103/ownership-assignments') &&
+          request.method == 'POST') {
+        final payload = jsonDecode(request.body) as Map<String, dynamic>;
+        ownerId = payload['homeownerAccountId'].toString();
+        return http.Response(
+          jsonEncode({'data': {'id': '77'}}),
+          201,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/parking-registrations') && request.method == 'GET') {
+        return http.Response(
+          jsonEncode({
+            'data': [
+              {
+                'id': '601',
+                'status': 'APPROVED',
+                'apartmentId': '103',
+                'apartmentNumber': 'A103',
+                'vehicle': {
+                  'licensePlate': '30A-777.77',
+                  'vehicleType': 'CAR',
+                  'brand': 'Kia',
+                  'color': 'Đen',
+                },
+                'requestedStartDate': '2027-01-15',
+                'submittedAt': '2026-12-10T08:00:00.000Z',
+                'reviewNote': null,
+                'monthlyPasses': [],
+              },
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/parking-registrations/601/monthly-passes') &&
+          request.method == 'POST') {
+        return http.Response(
+          jsonEncode({
+            'error': {
+              'code': 'INVALID_INPUT',
+              'message': 'Monthly pass period is invalid.',
+              'fields': [
+                {'field': 'period', 'reason': 'BEFORE_REQUESTED_START_MONTH'},
+              ],
+            },
+          }),
+          400,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    final apiClient = ApiClient(
+      session: AuthSession(),
+      httpClient: mockClient,
+      baseUrl: 'http://127.0.0.1:3000/api/v1',
+    );
+
+    await tester.pumpWidget(BlueMoonApp(apiClient: apiClient));
+    await tester.enterText(find.byType(TextFormField).at(0), 'admin');
+    await tester.enterText(find.byType(TextFormField).at(1), 'secret123456');
+    await tester.tap(find.text('Đăng nhập'));
+    await tester.pumpAndSettle();
+
+    // BE-19: Directory lookup in AccountsView
+    await tester.tap(find.text('Quản lý Tài khoản'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tra cứu tài khoản trong hệ thống (BE-19 · Tổng: 1)'),
+        findsOneWidget);
+    expect(find.text('lan'), findsOneWidget);
+
+    // Go to Apartment A103 detail -> BE-19 account chip in OwnershipModal
+    await tester.tap(find.text('Quản lý Căn hộ'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Xem chi tiết →'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Gán chủ lần đầu'));
+    await tester.pumpAndSettle();
+    expect(find.text('#5 · Lan (lan)'), findsOneWidget);
+    await tester.tap(find.text('#5 · Lan (lan)'));
+    await tester.pumpAndSettle();
+    final reasonField = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(TextFormField),
+    );
+    await tester.enterText(reasonField.at(1), 'Gán chủ qua tra cứu BE-19');
+    await tester.tap(find.text('Xác nhận gán chủ'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('homeownerAccountId: #5'), findsOneWidget);
+
+    // BE-20: Update apartment sale status and see history entry
+    await tester.tap(find.text('Cập nhật trạng thái bán / bàn giao'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lưu trạng thái'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('SALE_STATUS: UNSOLD → SOLD'));
+    expect(find.text('SALE_STATUS: UNSOLD → SOLD'), findsOneWidget);
+
+    // PR #18: Monthly pass BEFORE_REQUESTED_START_MONTH error message
+    await tester.tap(find.text('Quản lý Gửi xe'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cấp vé tháng'));
+    await tester.pumpAndSettle();
+    final periodField = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(periodField.first, '2026-12');
+    await tester.tap(find.text('Cấp vé'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Kỳ vé (2026-12) sớm hơn tháng bắt đầu đề nghị (2027-01-15).'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+      'Admin supports account pagination and multi-invoice partial payment',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    List<Map<String, dynamic>>? sentAllocations;
+
+    final mockClient = MockClient((request) async {
+      final path = request.url.path;
+
+      if (path.endsWith('/auth/login')) {
+        return http.Response(
+          jsonEncode({
+            'data': {
+              'accessToken': 'acc-1',
+              'refreshToken': 'ref-1',
+              'user': {
+                'id': '1',
+                'username': 'admin',
+                'displayName': 'Quản trị viên',
+                'role': 'ADMIN',
+              },
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/apartments')) {
+        return http.Response(
+          jsonEncode({'data': []}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/accounts') && request.method == 'GET') {
+        final page = int.tryParse(request.url.queryParameters['page'] ?? '1') ?? 1;
+        final items = page == 1
+            ? [
+                {
+                  'id': '5',
+                  'username': 'lan',
+                  'displayName': 'Lan',
+                  'role': 'HOMEOWNER',
+                  'status': 'ACTIVE',
+                },
+              ]
+            : [
+                {
+                  'id': '21',
+                  'username': 'nam21',
+                  'displayName': 'Nam 21',
+                  'role': 'HOMEOWNER',
+                  'status': 'ACTIVE',
+                },
+              ];
+        return http.Response(
+          jsonEncode({
+            'data': items,
+            'meta': {'page': page, 'pageSize': 20, 'total': 21},
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/payments') && request.method == 'GET') {
+        return http.Response(
+          jsonEncode({'data': []}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/invoices') && request.method == 'GET') {
+        return http.Response(
+          jsonEncode({
+            'data': [
+              {
+                'id': '91',
+                'invoiceNumber': 'HD-202611-A101',
+                'apartmentId': '101',
+                'apartmentNumber': 'A101',
+                'period': '2026-11',
+                'status': 'ISSUED',
+                'issuedAt': '2026-11-01T00:00:00.000Z',
+                'dueDate': '2026-12-15',
+                'totalAmount': '500000',
+                'paidAmount': '0',
+                'outstandingAmount': '500000',
+                'pendingAmount': '0',
+                'payableAmount': '500000',
+                'paymentStatus': 'UNPAID',
+              },
+              {
+                'id': '92',
+                'invoiceNumber': 'HD-202612-A101',
+                'apartmentId': '101',
+                'apartmentNumber': 'A101',
+                'period': '2026-12',
+                'status': 'ISSUED',
+                'issuedAt': '2026-12-01T00:00:00.000Z',
+                'dueDate': '2027-01-15',
+                'totalAmount': '700000',
+                'paidAmount': '0',
+                'outstandingAmount': '700000',
+                'pendingAmount': '0',
+                'payableAmount': '700000',
+                'paymentStatus': 'UNPAID',
+              },
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/payments') && request.method == 'POST') {
+        final payload = jsonDecode(request.body) as Map<String, dynamic>;
+        sentAllocations = (payload['allocations'] as List<dynamic>)
+            .cast<Map<String, dynamic>>();
+        return http.Response(
+          jsonEncode({
+            'data': {
+              'id': '80',
+              'reference': payload['reference'],
+              'method': payload['method'],
+              'status': 'PENDING',
+              'amount': '800000',
+              'initiatedBy': {'id': '1', 'displayName': 'Admin'},
+              'initiatedAt': '2026-12-14T10:00:00.000Z',
+              'expiresAt': '2026-12-15T10:00:00.000Z',
+              'confirmedAt': null,
+              'providerReference': null,
+              'failureReason': null,
+              'resolvedBy': null,
+              'allocations': [],
+            },
+          }),
+          201,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    final apiClient = ApiClient(
+      session: AuthSession(),
+      httpClient: mockClient,
+      baseUrl: 'http://127.0.0.1:3000/api/v1',
+    );
+
+    await tester.pumpWidget(BlueMoonApp(apiClient: apiClient));
+    await tester.enterText(find.byType(TextFormField).at(0), 'admin');
+    await tester.enterText(find.byType(TextFormField).at(1), 'secret123456');
+    await tester.tap(find.text('Đăng nhập'));
+    await tester.pumpAndSettle();
+
+    // 1. Account pagination
+    await tester.tap(find.text('Quản lý Tài khoản'));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView).last, const Offset(0, -350));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Trang sau'));
+    await tester.pumpAndSettle();
+    expect(find.text('nam21'), findsOneWidget);
+    expect(find.text('Trang 2 / 2 (21 tài khoản)'), findsOneWidget);
+
+    // 2. Multi-invoice & partial payment
+    await tester.tap(find.text('Theo dõi Công nợ'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Thanh toán nhiều hóa đơn'));
+    await tester.pumpAndSettle();
+
+    final checkboxes = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(Checkbox),
+    );
+    await tester.tap(checkboxes.at(0));
+    await tester.tap(checkboxes.at(1));
+    await tester.pumpAndSettle();
+
+    // Partial payment on second invoice (700000 -> 300000)
+    final dialogTextFields = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(dialogTextFields.last, '300000');
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Đã chọn 2 hóa đơn · Tổng thu: 800000 đ'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Tạo giao dịch gộp'));
+    await tester.pumpAndSettle();
+
+    expect(sentAllocations, isNotNull);
+    expect(sentAllocations!.length, 2);
+    expect(sentAllocations![0]['amount'], '500000');
+    expect(sentAllocations![1]['amount'], '300000');
+  });
 }

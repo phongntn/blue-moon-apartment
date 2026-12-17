@@ -19,7 +19,7 @@ void main() {
     var requests = 0;
     final httpClient = MockClient((request) async {
       final path = request.url.path;
-      if (path.endsWith('/operation-map/floors/6')) {
+      if (path.endsWith('/operation-map/floors/6/layout')) {
         return http.Response('{"data":{"apartments":[],"devices":[]}}', 200);
       }
       if (!path.endsWith('/operation-map/basements')) {

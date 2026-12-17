@@ -69,6 +69,14 @@ export function formatPeriod(value: Date): string {
     return value.toISOString().slice(0, 7);
 }
 
+/** A date-only value stores the calendar fields in UTC. Midnight in Vietnam is UTC+07:00. */
+export function vietnamMonthStart(dateOnly: Date): Date {
+    const first = new Date(dateOnly);
+    first.setUTCDate(1);
+    first.setUTCHours(-7, 0, 0, 0);
+    return first;
+}
+
 /** The billing period that contains today in Asia/Ho_Chi_Minh. */
 export function currentPeriod(): Date {
     return parsePeriod(formatDateOnly(businessDate()).slice(0, 7))!;
