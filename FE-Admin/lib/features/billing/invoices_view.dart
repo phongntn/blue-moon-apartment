@@ -146,6 +146,41 @@ class _InvoicesViewState extends State<InvoicesView> {
     }
   }
 
+  Future<void> _sendReminder(InvoiceSummary inv) async {
+    try {
+      final res = await widget.apiClient.post(
+        '/invoices/${inv.id}/payment-due-reminder',
+        body: {},
+      );
+      if (!mounted) return;
+      final data = (res['data'] as Map<String, dynamic>?) ?? const {};
+      final outcome = (data['outcome'] as String?) ?? '';
+      final alertId = data['alertId']?.toString();
+      final msg = switch (outcome) {
+        'DELIVERED' =>
+          'Đã gửi nhắc hạn cho ${inv.invoiceNumber} (Alert #${alertId ?? '-'}).',
+        'UNCHANGED' =>
+          'Hóa đơn ${inv.invoiceNumber} đã có nhắc hạn trước đó cho chủ căn hiện tại.',
+        'NOT_ELIGIBLE' =>
+          'Hóa đơn ${inv.invoiceNumber} chưa đến hạn hoặc đã hết dư nợ.',
+        'NO_CURRENT_OWNER' =>
+          'Căn hộ của ${inv.invoiceNumber} chưa có chủ sở hữu để nhận nhắc hạn.',
+        'ALERT_RESOLVED' => 'Nhắc hạn của ${inv.invoiceNumber} đã được đóng.',
+        _ => 'Đã xử lý nhắc hạn cho ${inv.invoiceNumber} ($outcome).',
+      };
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Không thể gửi nhắc hạn hóa đơn.')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Padding(
@@ -378,6 +413,7 @@ class _InvoicesViewState extends State<InvoicesView> {
               itemBuilder: (context, idx) {
                 final inv = _invoices[idx];
                 final payable = int.tryParse(inv.payableAmount) ?? 0;
+                final outstanding = int.tryParse(inv.outstandingAmount) ?? 0;
                 return Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,
@@ -424,6 +460,11 @@ class _InvoicesViewState extends State<InvoicesView> {
                               TextButton(
                                 onPressed: () => _openCreatePaymentModal(inv),
                                 child: const Text('Tạo phiếu thu'),
+                              ),
+                            if (outstanding > 0 && inv.status == 'ISSUED')
+                              TextButton(
+                                onPressed: () => _sendReminder(inv),
+                                child: const Text('Nhắc hạn'),
                               ),
                           ],
                         ),

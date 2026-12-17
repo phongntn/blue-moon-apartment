@@ -367,7 +367,10 @@ class _IssueInvoiceModalState extends State<IssueInvoiceModal> {
                     Expanded(
                       flex: 3,
                       child: Text(
-                        line.feeName ?? line.feeCode,
+                        line.feeCode == 'PARKING_MONTHLY' &&
+                                line.description.isNotEmpty
+                            ? '${line.feeName ?? line.feeCode} (${line.description})'
+                            : (line.feeName ?? line.feeCode),
                         style: const TextStyle(fontSize: 13),
                       ),
                     ),
