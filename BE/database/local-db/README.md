@@ -11,13 +11,13 @@ docker compose up -d --wait
 docker compose exec db psql -U blue_moon -d blue_moon
 ```
 
-Lần đầu trên volume trống, PostgreSQL chạy baseline → migration 002–014 theo thứ tự → `seed.sql`. Các lần khởi động sau dùng lại schema và dữ liệu trong volume. `docker compose down` giữ volume. PostgreSQL nghe trên `127.0.0.1:55432`. Nếu cổng đã được dùng, sao chép `.env.example` thành `.env` và sửa `BLUE_MOON_DB_PORT`.
+Lần đầu trên volume trống, PostgreSQL chạy baseline → migration 002–015 theo thứ tự → `seed.sql`. Các lần khởi động sau dùng lại schema và dữ liệu trong volume. `docker compose down` giữ volume. PostgreSQL nghe trên `127.0.0.1:55432`. Nếu cổng đã được dùng, sao chép `.env.example` thành `.env` và sửa `BLUE_MOON_DB_PORT`.
 
-Migration 014 bố trí 128 ô tô ở mỗi hầm B1, B2 và B3, tổng cộng 384 ô. Với volume đang ở mốc 013, áp migration này trong PowerShell từ thư mục hiện tại.
+Migration 015 đồng bộ sức chứa và tọa độ với sơ đồ FE-Admin. B1 và B2 có 78 ô mỗi hầm, B3 có 75 ô. Ô dư được đánh dấu ngừng sử dụng và giữ liên kết với các lượt gửi cũ. Với volume đã áp migration 014, chạy migration 015 trong PowerShell từ thư mục hiện tại.
 
 ```powershell
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-Get-Content -Raw -Encoding utf8 ./migrations/014_car_basement_layout.sql |
+Get-Content -Raw -Encoding utf8 ./migrations/015_sync_car_basement_layout.sql |
     docker compose exec -T db psql -U blue_moon -d blue_moon -v ON_ERROR_STOP=1
 ```
 
@@ -69,7 +69,7 @@ psql "${BLUE_MOON_EMPTY_URL:?}" -X -c '\conninfo'
   set -euo pipefail
   psql_target=(psql "${BLUE_MOON_EMPTY_URL:?}" -X -v ON_ERROR_STOP=1)
   "${psql_target[@]}" -f ../blue_moon_postgresql.sql
-  for file in migrations/0{02..14}_*.sql; do
+  for file in migrations/0{02..15}_*.sql; do
     "${psql_target[@]}" -f "$file"
   done
 )
@@ -122,6 +122,7 @@ Ghi lại đường dẫn archive. Giữ backup ở nơi được phép lưu d�
 | 012 | Bảng `auth_session_used_refresh_token` lưu các hash refresh token đã đổi |
 | 013 | Trigger `apartment_status_history_apply` và partial unique index `uq_alert_payment_due_invoice` |
 | 014 | Ba khu `B1-CAR` đến `B3-CAR` có sức chứa 128 và các ô `C01` đến `C128` |
+| 015 | Cột `parking_space.retired_at` và sức chứa B1/B2/B3 lần lượt là 78/78/75 |
 
 ### Áp các migration còn thiếu
 
@@ -131,8 +132,8 @@ Ghi lại đường dẫn archive. Giữ backup ở nơi được phép lưu d�
 (
   set -euo pipefail
   psql_target=(psql "${BLUE_MOON_UPGRADE_URL:?}" -X -v ON_ERROR_STOP=1)
-  [[ "${BLUE_MOON_LAST_MIGRATION:?}" =~ ^(00[1-9]|01[0-4])$ ]]
-  for file in migrations/0{02..14}_*.sql; do
+  [[ "${BLUE_MOON_LAST_MIGRATION:?}" =~ ^(00[1-9]|01[0-5])$ ]]
+  for file in migrations/0{02..15}_*.sql; do
     name=${file##*/}
     number=${name%%_*}
     (( 10#$number > 10#$BLUE_MOON_LAST_MIGRATION )) || continue

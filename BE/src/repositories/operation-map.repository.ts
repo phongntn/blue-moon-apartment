@@ -14,7 +14,7 @@ export async function readOperationMapBasements() {
                 parking_space: {
                     where: { allowed_vehicle_type: "CAR" },
                     orderBy: [{ map_y: "asc" }, { map_x: "asc" }],
-                    select: { parking_space_id: true, space_code: true, map_x: true, map_y: true, operational_status: true },
+                    select: { parking_space_id: true, space_code: true, map_x: true, map_y: true, operational_status: true, retired_at: true },
                 },
             },
         }),
@@ -36,17 +36,20 @@ export async function readOperationMapBasements() {
 
     const usageBySpace = new Map(usages.map(usage => [usage.parking_space_id, usage.parking_session]));
     return areas.map(area => {
-        const spaces = area.parking_space.map(space => {
+        let assigned = 0;
+        const spaces = area.parking_space.flatMap(space => {
             const session = usageBySpace.get(space.parking_space_id);
             const licensePlate = session?.parking_area_id === area.parking_area_id ? session.vehicle.license_plate : null;
+            if (licensePlate !== null) assigned++;
+            if (space.retired_at !== null) return [];
             const available = area.status === "ACTIVE" && space.operational_status === "AVAILABLE";
-            return {
+            return [{
                 code: space.space_code,
                 x: space.map_x.toNumber(),
                 y: space.map_y.toNumber(),
                 status: licensePlate ? "OCCUPIED" : available ? "UNRECORDED" : "OUT_OF_SERVICE",
                 licensePlate,
-            };
+            }];
         });
         const occupied = area._count.parking_session;
         return {
@@ -54,7 +57,7 @@ export async function readOperationMapBasements() {
             capacity: area.capacity,
             status: area.status,
             occupied,
-            unassigned: occupied - spaces.filter(space => space.licensePlate !== null).length,
+            unassigned: occupied - assigned,
             spaces,
         };
     });

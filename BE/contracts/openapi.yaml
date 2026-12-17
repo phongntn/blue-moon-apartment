@@ -240,7 +240,10 @@ paths:
             operationId: getOperationMapBasements
             tags: [Parking]
             summary: Đọc sơ đồ hầm ô tô B1–B3
-            description: Chỉ ADMIN. Tọa độ là góc trên trái của ô trong khung sơ đồ 900 × 652.
+            description: >-
+                Chỉ ADMIN. Sơ đồ có 78 ô ở B1, 78 ô ở B2 và 75 ô ở B3.
+                Tọa độ là góc trên trái của ô trên mặt bằng FE-Admin, với khung rộng 900 đơn vị.
+                Các ô đã ngừng sử dụng vĩnh viễn vẫn giữ lịch sử nhưng không xuất hiện trong spaces.
             responses:
                 "200":
                     description: Sức chứa, lượt xe đang mở và vị trí ô đỗ theo tầng hầm
@@ -260,7 +263,7 @@ paths:
                                                 capacity: { type: integer, minimum: 0 }
                                                 status: { type: string, enum: [ACTIVE, CLOSED, MAINTENANCE] }
                                                 occupied: { type: integer, minimum: 0 }
-                                                unassigned: { type: integer, minimum: 0, description: Lượt xe đang mở chưa có vị trí ô trên sơ đồ }
+                                                unassigned: { type: integer, minimum: 0, description: Lượt xe đang mở chưa được gán ô đỗ }
                                                 spaces:
                                                     type: array
                                                     items:

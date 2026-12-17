@@ -262,7 +262,7 @@ export async function checkIn(input: CheckInInput) {
                 const space = await tx.parking_space.findFirst({
                     where: {
                         parking_area_id: input.areaId, space_code: input.spaceCode,
-                        allowed_vehicle_type: "CAR", operational_status: "AVAILABLE",
+                        allowed_vehicle_type: "CAR", operational_status: "AVAILABLE", retired_at: null,
                     },
                     select: { parking_space_id: true },
                 });

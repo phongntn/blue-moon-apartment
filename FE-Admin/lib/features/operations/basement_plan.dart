@@ -190,7 +190,7 @@ class _BasementPlanState extends State<BasementPlan> {
               children: [
                 if (status != null) Text(status),
                 if (basement.capacity != layout.slots.length)
-                  Text('Bản xem thử · Hệ thống có ${basement.capacity} ô'),
+                  Text('Sức chứa trong hệ thống · ${basement.capacity} ô'),
                 if (outsideLayout > 0)
                   Text('$outsideLayout xe ở ô ngoài sơ đồ'),
                 if (basement.unassigned > 0)

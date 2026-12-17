@@ -27,27 +27,26 @@ void main() {
       }
       requests++;
       final data = [
-        for (final floor in ['B1', 'B2', 'B3'])
+        for (final (floor, capacity) in [('B1', 78), ('B2', 78), ('B3', 75)])
           {
             'floor': floor,
-            'capacity': 128,
+            'capacity': capacity,
             'status': 'ACTIVE',
             'occupied': requests == 1 ? 3 : 0,
             'unassigned': requests == 1 ? 1 : 0,
             'spaces': [
-              for (var i = 1; i <= 128; i++)
+              for (var i = 1; i <= capacity; i++)
                 {
                   'code': 'C${i.toString().padLeft(2, '0')}',
                   'x': 111,
                   'y': 48,
                   'status': switch (i) {
-                    1 || 128 when requests == 1 => 'OCCUPIED',
+                    1 when requests == 1 => 'OCCUPIED',
                     2 => 'OUT_OF_SERVICE',
                     _ => 'UNRECORDED',
                   },
                   'licensePlate': switch (i) {
                     1 when requests == 1 => '30A12345',
-                    128 when requests == 1 => '30A98765',
                     _ => null,
                   },
                 },
@@ -109,7 +108,7 @@ void main() {
     expect(find.text('75 ô tô'), findsOneWidget);
     expect(find.text('C75'), findsOneWidget);
     expect(find.text('C76'), findsNothing);
-    expect(find.text('Bản xem thử · Hệ thống có 128 ô'), findsOneWidget);
+    expect(find.textContaining('Sức chứa trong hệ thống'), findsNothing);
     expect(find.text('1 xe ở ô ngoài sơ đồ'), findsOneWidget);
     expect(find.text('1 xe chưa gán ô'), findsOneWidget);
 
