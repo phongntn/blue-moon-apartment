@@ -8,6 +8,7 @@ Bản backend hiện tại hỗ trợ đăng nhập, gia hạn và đăng xuất
 | Tìm code và hiểu cách backend xử lý một request | [Kiến trúc backend](architecture.md) |
 | Tích hợp frontend hoặc gọi API trong Postman | [Hướng dẫn theo luồng](api-guide.md) · [Tra cứu fields, request và response](api-reference.md) · [OpenAPI](../contracts/openapi.yaml) |
 | Hiểu schema, seed, lịch sử gán chủ và cư trú | [Database và vòng đời dữ liệu](database.md) |
+| Xem bảng và theo dõi dữ liệu PostgreSQL trong PowerShell | [Hướng dẫn watch-database](watch-database.md) |
 | Xác minh một thay đổi với dữ liệu thử riêng | [Kiểm tra backend](verification.md) |
 | Đối chiếu tiền điện nước với kết quả tính tay | [Bộ dữ liệu tính tay](billing-dataset.md) |
 

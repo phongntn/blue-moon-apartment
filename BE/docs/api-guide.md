@@ -22,6 +22,8 @@ Các path trong bảng tính từ `/api/v1`.
 | `POST /accounts` | `ADMIN` | `201`, tạo tài khoản `HOMEOWNER` ở trạng thái `ACTIVE`. |
 | `PATCH /accounts/{id}/status` | `ADMIN` | `200`, khóa hoặc mở khóa tài khoản `HOMEOWNER`. Gửi lại trạng thái hiện tại vẫn trả `200`. |
 | `GET /operation-map/floors/{floor}` | `ADMIN` | `200`, căn hộ, chủ hiệu lực, thiết bị và cảnh báo cháy chưa xử lý theo tầng. |
+| `GET /operation-map/floors/{floor}/layout` | `ADMIN` | `200`, vị trí căn hộ và thiết bị trên mặt bằng tầng 6–25 của FE-Admin. |
+| `GET /operation-map/basements` | `ADMIN` | `200`, vị trí ô tô, trạng thái ô và số xe chưa gán ô theo hầm B1–B3. |
 | `GET /apartments/{apartmentId}/residencies` | `ADMIN`, `HOMEOWNER` có quyền hiện tại với căn | `200`, trả cư trú hiện tại hoặc lịch sử theo `scope`. |
 | `POST /apartments/{apartmentId}/residencies` | `ADMIN` | `201`, ghi nhận vào ở cho cư dân mới hoặc đã có hồ sơ. |
 | `PATCH /apartments/{apartmentId}/residents/{residentId}` | `ADMIN`, `HOMEOWNER` có quyền hiện tại với căn | `200`, sửa tên hoặc số điện thoại của người đang cư trú tại căn. |
@@ -208,10 +210,10 @@ Trong dữ liệu cư trú, `id` là ID lần cư trú, còn `resident.id` là I
 - Vai trò mới `GUARD` (bảo vệ), tài khoản mẫu `baove`. Bảo vệ chỉ dùng API xe vào, xe ra, lượt gửi và khu đỗ.
 - Biển số được chuẩn hóa: viết hoa, bỏ khoảng trắng, dấu chấm, dấu gạch. `30a-123.45` và `30A12345` là cùng một xe.
 - Sau khi chuyển căn, người nộp vẫn xem được đơn và vé tháng của mình. Chủ mới xem các đơn do chính mình nộp. Phần chọn căn khi tạo đơn dùng danh sách căn đang được gán. Khi gặp `403 APARTMENT_NOT_OWNED`, tải lại danh sách căn.
-- Admin chỉ cấp vé cho đơn đã duyệt. Khi từ chối đơn, Admin phải nhập lý do. Nếu `requestedStartDate` là ngày 15/01 thì kỳ sớm nhất là tháng 1 cùng năm. Chọn tháng 12 năm trước trả `400 INVALID_INPUT` với lý do `BEFORE_REQUESTED_START_MONTH` ở `period`. Vé có hiệu lực trọn tháng theo giờ Việt Nam. Công nợ và hiệu lực vé theo hai quy tắc riêng.
-- Bản đồ của Admin và bảo vệ đọc `GET /parking-areas/{areaId}/spaces`. `UNRECORDED_OCCUPANCY` nghĩa là chưa ghi nhận xe ở ô. Lấy sức chứa còn lại của khu từ `GET /parking-areas`.
-- Xe vào: bảo vệ chọn khu (`areaId`), nhập biển số, ô đỗ nếu biết. Backend tự chọn vé: còn vé tháng hợp lệ thì `MONTHLY`, không thì vé lượt theo loại xe. Xe lần đầu vào phải gửi `vehicleType`. Khu chỉ nhận đúng loại xe. Xe chưa ra thì không vào lại được (`VEHICLE_ALREADY_INSIDE`). Khu đầy trả `AREA_FULL`; số xe trong khu tính cả xe không ghi ô đỗ.
-- Xe ra: gọi theo `sessionId` (tìm bằng `GET /parking-sessions?open=true&licensePlate=...`). Vé tháng còn hiệu lực lúc ra thì miễn phí. Vé lượt, hoặc vé tháng hết hạn trong lúc gửi, thu một lượt: ô tô 30.000, xe máy 5.000, tiền mặt, có số phiếu `PX-...`. Gọi lại xe ra cho lượt đã ra trả cùng kết quả, không thu lần hai.
+- Admin chỉ cấp vé cho đơn ô tô đã duyệt. Khi từ chối đơn, Admin phải nhập lý do. Nếu `requestedStartDate` là ngày 15/01 thì kỳ sớm nhất là tháng 1 cùng năm. Chọn tháng 12 năm trước trả `400 INVALID_INPUT` với lý do `BEFORE_REQUESTED_START_MONTH` ở `period`. Vé có hiệu lực theo tháng Việt Nam. Số dư hóa đơn được theo dõi riêng với hiệu lực vé.
+- Admin và bảo vệ có thể đọc từng khu qua `GET /parking-areas/{areaId}/spaces`. `UNRECORDED_OCCUPANCY` nghĩa là chưa ghi nhận xe ở ô. Lấy sức chứa còn lại từ `GET /parking-areas`. FE-Admin dùng `GET /operation-map/basements` cho sơ đồ hầm B1–B3.
+- Khi ô tô vào bãi, bảo vệ chọn khu (`areaId`), nhập biển số và ô đỗ nếu biết. Ô tô có vé tháng hợp lệ nhận `MONTHLY`, các lượt ô tô còn lại nhận `TRIP_CAR`. Xe lần đầu vào phải gửi `vehicleType: CAR`. Xe chưa ra thì không vào lại được (`VEHICLE_ALREADY_INSIDE`). Khu đầy trả `AREA_FULL`. Số xe trong khu tính cả xe không ghi ô đỗ.
+- Khi xe ra, gọi theo `sessionId` (tìm bằng `GET /parking-sessions?open=true&licensePlate=...`). Vé tháng còn hiệu lực lúc ra được miễn phí. Lượt ô tô hoặc vé tháng hết hiệu lực trong lúc gửi thu 30.000 đồng tiền mặt theo dữ liệu mẫu, có số phiếu `PX-...`. Lượt xe máy cũ vẫn có thể kết thúc theo biểu phí đã cấu hình. Gọi lại cho lượt đã ra trả cùng kết quả, không thu lần hai.
 - Hai xe tranh chỗ cuối cùng được xử lý lần lượt: một xe vào, xe kia nhận `AREA_FULL`.
 
 **Khi bàn giao căn hộ.** Quyền tạo đơn theo lần gán chủ đang hiệu lực. BE giữ người nộp gốc, đơn, vé và lượt xe đang mở. Admin vẫn có thể duyệt đơn cũ và cấp vé sau khi duyệt. Cần đối chiếu xe còn gửi tại căn trước khi làm hai bước này. Đơn `PENDING` hoặc `APPROVED` vẫn giữ biển số (`409 REGISTRATION_EXISTS`). Nếu Admin từ chối đơn chờ kèm lý do, chủ mới có thể đăng ký lại. Chưa có API kết thúc đơn đã duyệt.

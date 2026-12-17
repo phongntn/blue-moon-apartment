@@ -64,6 +64,18 @@ describe("P1 floor operation map", () => {
         });
     });
 
+    test("serves slot layouts alongside the existing floor API", async () => {
+        const token = admin.accessToken;
+        const path = `${floor("6")}/layout`;
+        const layout = await app.ok(200, "GET", path, { token });
+        assert.equal(layout.floorNumber, 6);
+        assert.ok(Array.isArray(layout.apartments));
+        assert.ok(Array.isArray(layout.devices));
+        assert.equal((await app.ok(200, "GET", floor("6"), { token })).floor, "6");
+        await app.expectError(403, "FORBIDDEN", "GET", path, { token: owner.accessToken });
+        await app.expectError(400, "INVALID_FLOOR", "GET", `${floor("1")}/layout`, { token });
+    });
+
     test("chooses the latest device history by time and then by ID", async () => {
         const device = await app.prisma.facility.findUniqueOrThrow({ where: { facility_code: "DEMO-FIRE-101" } });
         const [{ at }] = await app.prisma.$queryRaw`

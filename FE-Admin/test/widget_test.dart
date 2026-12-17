@@ -1205,8 +1205,8 @@ void main() {
         parkingPasses.add({
           'id': '701',
           'passNumber': 'MP-202612-01',
-          'validFrom': '2026-12-01',
-          'validUntil': '2026-12-31',
+          'validFrom': '2026-11-30T17:00:00.000Z',
+          'validUntil': '2026-12-31T17:00:00.000Z',
           'status': 'ACTIVE',
         });
         return http.Response(
@@ -1328,6 +1328,10 @@ void main() {
     await tester.tap(find.text('Cấp vé'));
     await tester.pumpAndSettle();
     expect(find.textContaining('MP-202612-01'), findsOneWidget);
+    expect(
+      find.textContaining('01/12/2026 00:00 đến trước 01/01/2027 00:00'),
+      findsOneWidget,
+    );
 
     // 5. Tổng quan
     await tester.tap(find.text('Tổng quan'));
@@ -1503,6 +1507,7 @@ void main() {
     tester.view.physicalSize = const Size(1440, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
+    var monthlyPassRequests = 0;
 
     var saleStatus = 'UNSOLD';
     var ownerId = null as String?;
@@ -1652,7 +1657,7 @@ void main() {
                   'brand': 'Kia',
                   'color': 'Đen',
                 },
-                'requestedStartDate': '2027-01-15',
+                'requestedStartDate': '2099-01-15',
                 'submittedAt': '2026-12-10T08:00:00.000Z',
                 'reviewNote': null,
                 'monthlyPasses': [],
@@ -1665,6 +1670,7 @@ void main() {
       }
       if (path.endsWith('/parking-registrations/601/monthly-passes') &&
           request.method == 'POST') {
+        monthlyPassRequests++;
         return http.Response(
           jsonEncode({
             'error': {
@@ -1738,13 +1744,21 @@ void main() {
       of: find.byType(Dialog),
       matching: find.byType(TextField),
     );
-    await tester.enterText(periodField.first, '2026-12');
+    expect(tester.widget<TextField>(periodField).controller!.text, '2099-01');
+    await tester.enterText(periodField, '2099-13');
+    await tester.tap(find.text('Cấp vé'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Kỳ vé phải theo định dạng YYYY-MM'), findsOneWidget);
+    expect(monthlyPassRequests, 0);
+
+    await tester.enterText(periodField, '2098-12');
     await tester.tap(find.text('Cấp vé'));
     await tester.pumpAndSettle();
     expect(
-      find.text('Kỳ vé (2026-12) sớm hơn tháng bắt đầu đề nghị (2027-01-15).'),
+      find.text('Kỳ vé (2098-12) sớm hơn tháng bắt đầu đề nghị (2099-01-15).'),
       findsOneWidget,
     );
+    expect(monthlyPassRequests, 1);
   });
 
   testWidgets(

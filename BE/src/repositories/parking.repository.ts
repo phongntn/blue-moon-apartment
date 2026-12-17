@@ -33,7 +33,6 @@ type RegistrationInput = {
     accountId: bigint;
     apartmentId: bigint;
     plate: string;
-    vehicleType: string;
     brand: string | null;
     color: string | null;
     startDate: Date;
@@ -49,10 +48,10 @@ export async function createRegistration(input: RegistrationInput) {
 
             // A plate is one vehicle: reuse it if it is already known.
             let vehicle = await tx.vehicle.findUnique({ where: { license_plate: input.plate } });
-            if (vehicle && vehicle.vehicle_type !== input.vehicleType) return { kind: "vehicle-type-mismatch" } as const;
+            if (vehicle && vehicle.vehicle_type !== "CAR") return { kind: "vehicle-type-mismatch" } as const;
             if (!vehicle) {
                 vehicle = await tx.vehicle.create({
-                    data: { license_plate: input.plate, vehicle_type: input.vehicleType, brand: input.brand, color: input.color },
+                    data: { license_plate: input.plate, vehicle_type: "CAR", brand: input.brand, color: input.color },
                 });
             }
 
@@ -101,6 +100,9 @@ export function reviewRegistration(id: bigint, actor: bigint, decision: "APPROVE
         if (!registration) return { kind: "registration-not-found" } as const;
         if (registration.status === decision) return { kind: "ok", registration } as const;
         if (registration.status !== "PENDING") return { kind: "not-pending", status: registration.status } as const;
+        if (decision === "APPROVED" && registration.vehicle.vehicle_type !== "CAR") {
+            return { kind: "car-only" } as const;
+        }
 
         const updated = await tx.parking_registration.update({
             where: { registration_id: id },
@@ -122,6 +124,7 @@ export function issuePass(input: PassInput) {
         const registration = await lockRegistration(tx, input.registrationId);
         if (!registration) return { kind: "registration-not-found" } as const;
         if (registration.status !== "APPROVED") return { kind: "not-approved", status: registration.status } as const;
+        if (registration.vehicle.vehicle_type !== "CAR") return { kind: "car-only" } as const;
         if (!isAllowedMonth(input.validFrom, registration.requested_start_date)) {
             return { kind: "before-start-month" } as const;
         }
@@ -155,6 +158,7 @@ export function issuePass(input: PassInput) {
 /** Occupancy counts open sessions, so a car without a known space still takes a place. */
 export async function listAreas() {
     const areas = await prisma.parking_area.findMany({
+        where: { allowed_vehicle_type: "CAR" },
         orderBy: { area_code: "asc" },
         select: {
             parking_area_id: true,
@@ -208,25 +212,14 @@ const sessionSelect = {
 
 export type SessionRow = Prisma.parking_sessionGetPayload<{ select: typeof sessionSelect }>;
 
-function activePassWhere(vehicleId: bigint, at: Date): Prisma.monthly_passWhereInput {
-    return {
-        administrative_status: "ACTIVE",
-        valid_from: { lte: at },
-        valid_until: { gt: at },
-        parking_registration: { vehicle_id: vehicleId, status: "APPROVED" },
-    };
-}
-
-function findActivePass(tx: Tx, vehicleId: bigint, at: Date) {
-    return tx.monthly_pass.findFirst({
-        where: activePassWhere(vehicleId, at),
-        select: { monthly_pass_id: true },
-    });
-}
-
-async function findEntryPass(tx: Tx, vehicleId: bigint, at: Date) {
+async function findValidPass(tx: Tx, vehicleId: bigint, at: Date) {
     const active = await tx.monthly_pass.findMany({
-        where: activePassWhere(vehicleId, at),
+        where: {
+            administrative_status: "ACTIVE",
+            valid_from: { lte: at },
+            valid_until: { gt: at },
+            parking_registration: { vehicle_id: vehicleId, status: "APPROVED" },
+        },
         orderBy: { valid_from: "desc" },
         select: {
             monthly_pass_id: true,
@@ -241,7 +234,7 @@ async function findEntryPass(tx: Tx, vehicleId: bigint, at: Date) {
     });
 }
 
-type CheckInInput = { plate: string; vehicleType: string | null; areaId: bigint; spaceCode: string | null; actor: bigint };
+type CheckInInput = { plate: string; vehicleType: "CAR" | null; areaId: bigint; spaceCode: string | null; actor: bigint };
 
 export async function checkIn(input: CheckInInput) {
     try {
@@ -255,39 +248,48 @@ export async function checkIn(input: CheckInInput) {
             const area = areas[0];
             if (!area) return { kind: "area-not-found" } as const;
             if (area.status !== "ACTIVE") return { kind: "area-closed" } as const;
+            if (area.allowed_vehicle_type !== "CAR") return { kind: "wrong-area" } as const;
 
             let vehicle = await tx.vehicle.findUnique({ where: { license_plate: input.plate } });
-            if (!vehicle) {
-                // A visitor's vehicle is recorded on its first entry.
-                if (!input.vehicleType) return { kind: "vehicle-type-required" } as const;
-                vehicle = await tx.vehicle.create({ data: { license_plate: input.plate, vehicle_type: input.vehicleType } });
+            if (vehicle && vehicle.vehicle_type !== "CAR") return { kind: "vehicle-type-mismatch" } as const;
+            if (!vehicle && !input.vehicleType) return { kind: "vehicle-type-required" } as const;
+            if (vehicle) {
+                const open = await tx.parking_session.findFirst({
+                    where: { vehicle_id: vehicle.vehicle_id, exit_time: null },
+                    select: { parking_session_id: true },
+                });
+                if (open) return { kind: "already-inside", sessionId: open.parking_session_id } as const;
             }
-            if (vehicle.vehicle_type !== area.allowed_vehicle_type) return { kind: "wrong-area" } as const;
-
-            const open = await tx.parking_session.findFirst({
-                where: { vehicle_id: vehicle.vehicle_id, exit_time: null },
-                select: { parking_session_id: true },
-            });
-            if (open) return { kind: "already-inside", sessionId: open.parking_session_id } as const;
 
             const occupied = await tx.parking_session.count({ where: { parking_area_id: input.areaId, exit_time: null } });
             if (occupied >= area.capacity) return { kind: "area-full" } as const;
 
-            const now = new Date();
-            const pass = await findEntryPass(tx, vehicle.vehicle_id, now);
-            const ticket = await tx.ticket_type.findFirstOrThrow({
-                where: pass ? { ticket_code: "MONTHLY" } : { ticket_code: `TRIP_${vehicle.vehicle_type}` },
-            });
-
             let spaceId: bigint | null = null;
             if (input.spaceCode) {
                 const space = await tx.parking_space.findFirst({
-                    where: { parking_area_id: input.areaId, space_code: input.spaceCode },
-                    select: { parking_space_id: true, operational_status: true },
+                    where: {
+                        parking_area_id: input.areaId, space_code: input.spaceCode,
+                        allowed_vehicle_type: "CAR", operational_status: "AVAILABLE", retired_at: null,
+                    },
+                    select: { parking_space_id: true },
                 });
-                if (!space || space.operational_status !== "AVAILABLE") return { kind: "space-unavailable" } as const;
+                if (!space) return { kind: "space-unavailable" } as const;
+                const usage = await tx.parking_space_usage.findFirst({
+                    where: { parking_space_id: space.parking_space_id, released_at: null },
+                    select: { usage_id: true },
+                });
+                if (usage) return { kind: "space-unavailable" } as const;
                 spaceId = space.parking_space_id;
             }
+
+            if (!vehicle) {
+                vehicle = await tx.vehicle.create({ data: { license_plate: input.plate, vehicle_type: "CAR" } });
+            }
+            const now = new Date();
+            const pass = await findValidPass(tx, vehicle.vehicle_id, now);
+            const ticket = await tx.ticket_type.findFirstOrThrow({
+                where: { ticket_code: pass ? "MONTHLY" : "TRIP_CAR" },
+            });
 
             const session = await tx.parking_session.create({
                 data: {
@@ -337,9 +339,12 @@ export function checkOut(sessionId: bigint, actor: bigint) {
             });
             const now = new Date();
             // A monthly pass must still be valid at exit; otherwise the trip is charged.
-            const passStillValid = session.monthly_pass_id !== null && (await findActivePass(tx, session.vehicle_id, now)) !== null;
-            const trip = await tx.ticket_type.findFirstOrThrow({ where: { ticket_code: `TRIP_${session.vehicle.vehicle_type}` } });
-            const fee = passStillValid ? new Prisma.Decimal(0) : trip.trip_fee ?? new Prisma.Decimal(0);
+            const passStillValid = session.monthly_pass_id !== null &&
+                (await findValidPass(tx, session.vehicle_id, now)) !== undefined;
+            const trip = passStillValid ? null : await tx.ticket_type.findFirstOrThrow({
+                where: { ticket_code: `TRIP_${session.vehicle.vehicle_type}` },
+            });
+            const fee = trip?.trip_fee ?? new Prisma.Decimal(0);
             const charged = fee.greaterThan(0);
 
             await tx.parking_session.update({

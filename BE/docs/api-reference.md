@@ -906,7 +906,7 @@ Ví dụ request khi kỹ thuật viên phát hiện thiết bị hỏng.
 
 ## Gửi xe
 
-`vehicleType` nhận `CAR` hoặc `MOTORBIKE`. Biển số được viết hoa và bỏ khoảng trắng, dấu chấm, dấu gạch. Sau chuẩn hóa, biển số dài 5–12 ký tự chữ và số, ví dụ `30a-123.45` thành `30A12345`.
+Đăng ký mới và ghi nhận xe vào chỉ nhận `vehicleType: CAR`. Dữ liệu lịch sử có thể trả `MOTORBIKE`. Biển số được viết hoa và bỏ khoảng trắng, dấu chấm, dấu gạch. Sau chuẩn hóa, biển số dài 5–12 ký tự chữ và số, ví dụ `30a-123.45` thành `30A12345`.
 
 | Kiểu `data` | Fields |
 | --- | --- |
@@ -934,25 +934,25 @@ Ví dụ request khi kỹ thuật viên phát hiện thiết bị hỏng.
 - **Quyền.** `ADMIN`.
 - **Request.** Path `registrationId`. Body bắt buộc `decision` nhận `APPROVED` hoặc `REJECTED`. `note` tối đa 500 ký tự và bắt buộc khi từ chối.
 - **Response.** `200` với `data` là `ParkingRegistration` sau khi xét duyệt. Gửi lại cùng quyết định nhận `200` với bản ghi hiện có.
-- **Lỗi.** `400 INVALID_INPUT`, `404 REGISTRATION_NOT_FOUND`, `409 REGISTRATION_NOT_PENDING` nếu đăng ký đã ở một trạng thái khác.
+- **Lỗi.** `400 INVALID_INPUT`, `404 REGISTRATION_NOT_FOUND`, `409 REGISTRATION_NOT_PENDING` nếu đăng ký đã ở một trạng thái khác, hoặc `409 CAR_ONLY` khi duyệt đơn xe máy cũ đang chờ.
 
 ### `POST /parking-registrations/{registrationId}/monthly-passes`
 
 - **Quyền.** `ADMIN`.
-- **Request.** Path `registrationId`. Body bắt buộc `period` dạng `YYYY-MM`. Đăng ký phải `APPROVED`. Kỳ sớm nhất là tháng chứa `requestedStartDate` theo lịch Việt Nam.
+- **Request.** Path `registrationId`. Body bắt buộc `period` dạng `YYYY-MM`. Đăng ký ô tô phải ở trạng thái `APPROVED`. Kỳ sớm nhất là tháng chứa `requestedStartDate` theo lịch Việt Nam.
 - **Response.** `201` khi cấp mới hoặc `200` nếu tháng đó đã có vé. `data` là cả `ParkingRegistration`, vé nằm trong `monthlyPasses`. Vé có hiệu lực từ 00:00 ngày đầu kỳ đến trước 00:00 ngày đầu tháng sau theo giờ Việt Nam.
-- **Lỗi.** `400 INVALID_INPUT` nếu kỳ thiếu, sai định dạng hoặc quá sớm. Với kỳ quá sớm, `error.fields` chứa `{"field":"period","reason":"BEFORE_REQUESTED_START_MONTH"}`. Các lỗi khác gồm `404 REGISTRATION_NOT_FOUND` và `409 REGISTRATION_NOT_APPROVED`.
+- **Lỗi.** `400 INVALID_INPUT` nếu kỳ thiếu, sai định dạng hoặc quá sớm. Với kỳ quá sớm, `error.fields` chứa `{"field":"period","reason":"BEFORE_REQUESTED_START_MONTH"}`. Các lỗi khác gồm `404 REGISTRATION_NOT_FOUND`, `409 REGISTRATION_NOT_APPROVED` và `409 CAR_ONLY`.
 
 ### `GET /parking-areas`
 
 - **Quyền.** `ADMIN`, `GUARD`, `HOMEOWNER`.
 - **Request.** Không cần query hoặc body.
-- **Response.** `200` với `data` là mảng `ParkingArea` sắp theo mã khu. `occupied` tính mọi lượt chưa ra, kể cả xe chưa ghi ô đỗ. `available` lấy `capacity − occupied`, tối thiểu là `0`.
+- **Response.** `200` với `data` là mảng khu đỗ ô tô sắp theo mã khu. `occupied` tính mọi lượt chưa ra, kể cả xe chưa ghi ô đỗ. `available` lấy `capacity − occupied`, tối thiểu là `0`.
 
 ### `GET /parking-areas/{areaId}/spaces`
 
 - **Quyền.** `ADMIN`, `GUARD`.
-- **Response.** `200` với `data` là danh sách ô sắp theo `code`, kể cả ô `OUT_OF_SERVICE`. Mỗi ô có `vehicleType`, `operationalStatus`, `occupancyStatus` và tọa độ số `mapX`, `mapY`. `OCCUPIED` biểu thị đang có lượt sử dụng ô. `UNRECORDED_OCCUPANCY` biểu thị chưa ghi nhận lượt sử dụng ô.
+- **Response.** `200` với `data` là danh sách ô còn trên sơ đồ sắp theo `code`, kể cả ô tạm ngừng `OUT_OF_SERVICE`. Mỗi ô có `vehicleType`, `operationalStatus`, `occupancyStatus` và tọa độ số `mapX`, `mapY`. `OCCUPIED` biểu thị đang có lượt sử dụng ô. `UNRECORDED_OCCUPANCY` biểu thị chưa ghi nhận lượt sử dụng ô.
 - **Khu chưa có ô.** `200` với `data: []`. Khu không tồn tại hoặc ID sai trả `404 AREA_NOT_FOUND`.
 
 ### `GET /parking-sessions`
@@ -965,18 +965,18 @@ Ví dụ request khi kỹ thuật viên phát hiện thiết bị hỏng.
 ### `POST /parking-sessions/check-in`
 
 - **Quyền.** `ADMIN`, `GUARD`.
-- **Request.** Body bắt buộc `licensePlate` và `areaId`. Bổ sung `vehicleType` khi xe chưa có trong hệ thống. `spaceCode` là mã ô đỗ tùy chọn, tối đa 50 ký tự hoặc `null`.
-- **Response.** `201` với `data` là `ParkingSession` mới. Backend chọn `MONTHLY` nếu có vé tháng hợp lệ khi xe vào. Vé cũ có kỳ trước tháng của `requestedStartDate` vẫn nằm trong lịch sử nhưng bị bỏ qua khi xe vào. Xe thiếu vé hợp lệ nhận vé lượt theo loại xe. `fee` và `exitTime` là `null` tại thời điểm này.
-- **Lỗi.** `400 INVALID_INPUT`, gồm trường hợp thiếu `vehicleType` khi biển số chưa có hồ sơ. `409` với một trong các mã `VEHICLE_ALREADY_INSIDE`, `AREA_FULL`, `WRONG_AREA`, `AREA_CLOSED`, `AREA_NOT_FOUND`, `SPACE_UNAVAILABLE`.
+- **Request.** Body bắt buộc `licensePlate` và `areaId`. Bổ sung `vehicleType: CAR` khi xe chưa có trong hệ thống. `spaceCode` là mã ô đỗ tùy chọn, tối đa 50 ký tự hoặc `null`.
+- **Response.** `201` với `data` là `ParkingSession` mới. Backend chọn `MONTHLY` nếu có vé tháng hợp lệ khi ô tô vào. Vé cũ có kỳ trước tháng của `requestedStartDate` vẫn nằm trong lịch sử nhưng bị bỏ qua khi xe vào. Ô tô thiếu vé hợp lệ nhận `TRIP_CAR`. `fee` và `exitTime` là `null` tại thời điểm này.
+- **Lỗi.** `400 INVALID_INPUT`, gồm trường hợp thiếu `vehicleType` khi biển số chưa có hồ sơ. `409` với một trong các mã `VEHICLE_ALREADY_INSIDE`, `VEHICLE_TYPE_MISMATCH`, `AREA_FULL`, `WRONG_AREA`, `AREA_CLOSED`, `AREA_NOT_FOUND`, `SPACE_UNAVAILABLE`.
 
-Ví dụ request ghi xe máy vào và chưa biết ô đỗ.
+Ví dụ request ghi ô tô vào khi chưa biết ô đỗ.
 
 <!-- example: POST /parking-sessions/check-in request -->
 ```json
 {
   "licensePlate": "29A-123.45",
   "areaId": "3",
-  "vehicleType": "MOTORBIKE"
+  "vehicleType": "CAR"
 }
 ```
 
@@ -984,10 +984,10 @@ Ví dụ request ghi xe máy vào và chưa biết ô đỗ.
 
 - **Quyền.** `ADMIN`, `GUARD`.
 - **Request.** Path `sessionId` là ID lượt gửi đã chọn. Không cần body.
-- **Response.** `200` với `data` là `ParkingSession` đã kết thúc. Xem `exitTime`, `fee`, `collectedAmount`, `receiptNumber` để hiển thị kết quả. Theo hành vi hiện tại, lượt vào bằng vé tháng được miễn phí khi xe có vé tháng còn hiệu lực lúc ra. Vé lượt hoặc trường hợp hết hiệu lực sẽ thu phí lượt. Gọi lại nhận kết quả đã lưu.
+- **Response.** `200` với `data` là `ParkingSession` đã kết thúc. Xem `exitTime`, `fee`, `collectedAmount`, `receiptNumber` để hiển thị kết quả. Lượt vào bằng vé tháng được miễn phí khi xe có vé tháng còn hợp lệ lúc ra. Giống lúc vào, vé cấp trước tháng bắt đầu đề nghị bị bỏ qua. Vé lượt hoặc trường hợp hết hiệu lực sẽ thu phí lượt. Gọi lại nhận kết quả đã lưu.
 - **Lỗi.** `404 SESSION_NOT_FOUND` khi ID sai định dạng hoặc không có lượt tương ứng.
 
-Ví dụ response cho lượt xe máy thu 5.000 đồng theo seed thử.
+Ví dụ response cho lượt ô tô thu 30.000 đồng theo dữ liệu mẫu.
 
 <!-- example: POST /parking-sessions/{sessionId}/check-out response 200 -->
 ```json
@@ -995,16 +995,16 @@ Ví dụ response cho lượt xe máy thu 5.000 đồng theo seed thử.
   "data": {
     "id": "42",
     "licensePlate": "29A12345",
-    "vehicleType": "MOTORBIKE",
+    "vehicleType": "CAR",
     "areaId": "3",
-    "areaCode": "B1-MOTO",
+    "areaCode": "B1-CAR",
     "spaceCode": null,
-    "ticket": { "code": "TRIP_MOTORBIKE", "name": "Vé lượt xe máy" },
+    "ticket": { "code": "TRIP_CAR", "name": "Vé lượt ô tô" },
     "monthlyPass": null,
     "entryTime": "2026-12-08T02:30:00.000Z",
     "exitTime": "2026-12-08T03:45:00.000Z",
-    "fee": "5000",
-    "collectedAmount": "5000",
+    "fee": "30000",
+    "collectedAmount": "30000",
     "receiptNumber": "PX-000042"
   }
 }

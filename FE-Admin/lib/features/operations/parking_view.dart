@@ -1,6 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 import '../../core/api_client.dart';
+import 'basement_plan.dart';
 import 'operations_models.dart';
+
+const _vietnamOffset = Duration(hours: 7);
+
+String _vietnamTimeLabel(String value) {
+  final timestamp = DateTime.tryParse(value);
+  if (timestamp == null) return value;
+  final date = timestamp.toUtc().add(_vietnamOffset);
+  String twoDigits(int value) => value.toString().padLeft(2, '0');
+  return '${twoDigits(date.day)}/${twoDigits(date.month)}/${date.year} '
+      '${twoDigits(date.hour)}:${twoDigits(date.minute)}';
+}
 
 class ParkingView extends StatefulWidget {
   final ApiClient apiClient;
@@ -10,8 +22,18 @@ class ParkingView extends StatefulWidget {
   State<ParkingView> createState() => _ParkingViewState();
 }
 
+enum _ParkingTab {
+  registrations('Đăng ký xe tháng'),
+  sessions('Khu đỗ & Lượt xe'),
+  map('Bản đồ hầm xe');
+
+  const _ParkingTab(this.label);
+  final String label;
+}
+
 class _ParkingViewState extends State<ParkingView> {
-  int _subTab = 0; // 0 = Đăng ký xe tháng, 1 = Khu đỗ & Lượt xe
+  _ParkingTab _subTab = _ParkingTab.registrations;
+  String _selectedBasement = 'B1';
 
   @override
   Widget build(BuildContext context) {
@@ -39,7 +61,7 @@ class _ParkingViewState extends State<ParkingView> {
                   ),
                   SizedBox(height: 4),
                   Text(
-                    'Duyệt đăng ký gửi xe tháng, cấp vé tháng và theo dõi khu đỗ / lượt ra vào (PRK).',
+                    'Quản lý vé tháng, lượt xe ra vào và vị trí đỗ ô tô.',
                     style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                   ),
                 ],
@@ -48,25 +70,30 @@ class _ParkingViewState extends State<ParkingView> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  ChoiceChip(
-                    label: const Text('Đăng ký xe tháng'),
-                    selected: _subTab == 0,
-                    onSelected: (_) => setState(() => _subTab = 0),
-                  ),
-                  ChoiceChip(
-                    label: const Text('Khu đỗ & Lượt xe'),
-                    selected: _subTab == 1,
-                    onSelected: (_) => setState(() => _subTab = 1),
-                  ),
+                  for (final tab in _ParkingTab.values)
+                    ChoiceChip(
+                      label: Text(tab.label),
+                      selected: _subTab == tab,
+                      onSelected: (_) => setState(() => _subTab = tab),
+                    ),
                 ],
               ),
             ],
           ),
           const SizedBox(height: 16),
           Expanded(
-            child: _subTab == 0
-                ? _RegistrationsSubTab(apiClient: widget.apiClient)
-                : _AreasAndSessionsSubTab(apiClient: widget.apiClient),
+            child: switch (_subTab) {
+              _ParkingTab.registrations =>
+                _RegistrationsSubTab(apiClient: widget.apiClient),
+              _ParkingTab.sessions =>
+                _AreasAndSessionsSubTab(apiClient: widget.apiClient),
+              _ParkingTab.map => BasementPlan(
+                apiClient: widget.apiClient,
+                floor: _selectedBasement,
+                onFloorChanged: (floor) =>
+                    setState(() => _selectedBasement = floor),
+              ),
+            },
           ),
         ],
       ),
@@ -326,17 +353,18 @@ class _RegistrationsSubTabState extends State<_RegistrationsSubTab> {
                                     runSpacing: 6,
                                     children: [
                                       if (item.status == 'PENDING') ...[
-                                        FilledButton(
-                                          onPressed: () => _openReviewDialog(
-                                            item,
-                                            'APPROVED',
+                                        if (item.vehicleType == 'CAR')
+                                          FilledButton(
+                                            onPressed: () => _openReviewDialog(
+                                              item,
+                                              'APPROVED',
+                                            ),
+                                            style: FilledButton.styleFrom(
+                                              backgroundColor:
+                                                  const Color(0xFF15803D),
+                                            ),
+                                            child: const Text('Duyệt'),
                                           ),
-                                          style: FilledButton.styleFrom(
-                                            backgroundColor:
-                                                const Color(0xFF15803D),
-                                          ),
-                                          child: const Text('Duyệt'),
-                                        ),
                                         OutlinedButton(
                                           onPressed: () => _openReviewDialog(
                                             item,
@@ -349,7 +377,7 @@ class _RegistrationsSubTabState extends State<_RegistrationsSubTab> {
                                           child: const Text('Từ chối'),
                                         ),
                                       ],
-                                      if (item.status == 'APPROVED')
+                                      if (item.status == 'APPROVED' && item.vehicleType == 'CAR')
                                         FilledButton.icon(
                                           onPressed: () =>
                                               _openIssuePassDialog(item),
@@ -408,7 +436,8 @@ class _RegistrationsSubTabState extends State<_RegistrationsSubTab> {
                                             ),
                                           ),
                                           child: Text(
-                                            'Vé ${p.passNumber}: ${p.validFrom} -> ${p.validUntil} (${p.status})',
+                                            'Vé ${p.passNumber} · ${_vietnamTimeLabel(p.validFrom)} '
+                                            'đến trước ${_vietnamTimeLabel(p.validUntil)} (giờ VN) · ${p.status}',
                                             style: const TextStyle(
                                               fontSize: 11,
                                               color: Color(0xFF1D4ED8),
@@ -594,9 +623,13 @@ class _IssueMonthlyPassDialogState extends State<_IssueMonthlyPassDialog> {
   @override
   void initState() {
     super.initState();
-    final now = DateTime.now();
-    final month = now.month.toString().padLeft(2, '0');
-    _periodCtrl = TextEditingController(text: '${now.year}-$month');
+    final now = DateTime.now().toUtc().add(_vietnamOffset);
+    final requested = DateTime.tryParse(
+      '${widget.registration.requestedStartDate}T00:00:00Z',
+    );
+    final initial = requested != null && requested.isAfter(now) ? requested : now;
+    final month = initial.month.toString().padLeft(2, '0');
+    _periodCtrl = TextEditingController(text: '${initial.year}-$month');
   }
 
   @override
@@ -607,7 +640,7 @@ class _IssueMonthlyPassDialogState extends State<_IssueMonthlyPassDialog> {
 
   Future<void> _submit() async {
     final period = _periodCtrl.text.trim();
-    if (!RegExp(r'^\d{4}-\d{2}$').hasMatch(period)) {
+    if (!RegExp(r'^(?!0000)\d{4}-(0[1-9]|1[0-2])$').hasMatch(period)) {
       setState(() => _error = 'Kỳ vé phải theo định dạng YYYY-MM (VD: 2026-05).');
       return;
     }
@@ -817,7 +850,7 @@ class _AreasAndSessionsSubTabState extends State<_AreasAndSessionsSubTab> {
       barrierDismissible: false,
       builder: (_) => _CheckInDialog(
         apiClient: widget.apiClient,
-        areas: _areas,
+        areas: _areas.where((area) => area.status == 'ACTIVE').toList(),
       ),
     );
     if (created != null && mounted) {
@@ -1160,7 +1193,6 @@ class _CheckInDialogState extends State<_CheckInDialog> {
   final _plateCtrl = TextEditingController();
   final _spaceCtrl = TextEditingController();
   String? _areaId;
-  String _vehicleType = 'CAR';
   bool _submitting = false;
   String? _error;
 
@@ -1173,7 +1205,6 @@ class _CheckInDialogState extends State<_CheckInDialog> {
         orElse: () => widget.areas.first,
       );
       _areaId = firstActive.id;
-      _vehicleType = firstActive.vehicleType;
     }
   }
 
@@ -1186,7 +1217,7 @@ class _CheckInDialogState extends State<_CheckInDialog> {
 
   Future<void> _submit() async {
     final plate = _plateCtrl.text.trim();
-    final space = _spaceCtrl.text.trim();
+    final space = _spaceCtrl.text.trim().toUpperCase();
     if (plate.isEmpty || _areaId == null) {
       setState(() => _error = 'Vui lòng nhập biển số và chọn khu đỗ.');
       return;
@@ -1200,7 +1231,7 @@ class _CheckInDialogState extends State<_CheckInDialog> {
     final body = <String, dynamic>{
       'licensePlate': plate,
       'areaId': _areaId,
-      'vehicleType': _vehicleType,
+      'vehicleType': 'CAR',
       if (space.isNotEmpty) 'spaceCode': space,
     };
 
@@ -1209,8 +1240,9 @@ class _CheckInDialogState extends State<_CheckInDialog> {
         '/parking-sessions/check-in',
         body: body,
       );
-      final session =
-          ParkingSession.fromJson(res['data'] as Map<String, dynamic>);
+      final session = ParkingSession.fromJson(
+        res['data'] as Map<String, dynamic>,
+      );
       if (mounted) Navigator.pop(context, session);
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -1220,6 +1252,8 @@ class _CheckInDialogState extends State<_CheckInDialog> {
             'Xe "$plate" hiện đang ở trong bãi, chưa có lượt ra.',
           'AREA_FULL' => 'Khu đỗ đã hết chỗ trống.',
           'WRONG_AREA' => 'Loại xe không khớp với khu đỗ đã chọn.',
+          'VEHICLE_TYPE_MISMATCH' =>
+            'Biển số này đã được ghi nhận cho loại xe khác.',
           'AREA_CLOSED' => 'Khu đỗ hiện đang đóng hoặc bảo trì.',
           'SPACE_UNAVAILABLE' => 'Ô đỗ đã chọn không khả dụng.',
           _ => e.message,
@@ -1244,7 +1278,7 @@ class _CheckInDialogState extends State<_CheckInDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Text(
-                'Ghi nhận xe vào bãi',
+                'Ghi nhận ô tô vào bãi',
                 style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 12),
@@ -1269,7 +1303,7 @@ class _CheckInDialogState extends State<_CheckInDialog> {
                 ),
               if (widget.areas.isEmpty)
                 const Text(
-                  'Chưa có khu đỗ xe nào trong hệ thống.',
+                  'Hiện chưa có hầm ô tô nào mở cửa.',
                   style: TextStyle(color: Color(0xFF64748B)),
                 )
               else ...[
@@ -1295,40 +1329,13 @@ class _CheckInDialogState extends State<_CheckInDialog> {
                       .map(
                         (a) => DropdownMenuItem(
                           value: a.id,
-                          child: Text(
-                            '${a.code} · ${a.name} (${a.vehicleType}, trống ${a.available})',
-                          ),
+                          child: Text('${a.name} · còn ${a.available} chỗ'),
                         ),
                       )
                       .toList(),
-                  onChanged: (v) {
-                    if (v == null) return;
-                    final area = widget.areas.firstWhere((a) => a.id == v);
-                    setState(() {
-                      _areaId = v;
-                      _vehicleType = area.vehicleType;
-                    });
-                  },
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: _vehicleType,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Loại xe *',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  items: const [
-                    DropdownMenuItem(value: 'CAR', child: Text('CAR (Ô tô)')),
-                    DropdownMenuItem(
-                      value: 'MOTORBIKE',
-                      child: Text('MOTORBIKE (Xe máy)'),
-                    ),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setState(() => _vehicleType = v);
-                  },
+                  onChanged: _submitting
+                      ? null
+                      : (v) => setState(() => _areaId = v),
                 ),
                 const SizedBox(height: 12),
                 TextField(
@@ -1347,7 +1354,9 @@ class _CheckInDialogState extends State<_CheckInDialog> {
                 spacing: 8,
                 children: [
                   TextButton(
-                    onPressed: _submitting ? null : () => Navigator.pop(context),
+                    onPressed: _submitting
+                        ? null
+                        : () => Navigator.pop(context),
                     child: const Text('Hủy'),
                   ),
                   if (widget.areas.isNotEmpty)
