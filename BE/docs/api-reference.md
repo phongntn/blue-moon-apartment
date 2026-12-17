@@ -497,6 +497,8 @@ Các field tiền trả dạng chuỗi số nguyên VND. Trong dòng phí, `quan
 - **Response `200`.** `data` gồm `apartmentId`, `apartmentNumber`, `period`, `invoiceNumber`, `issuedInvoiceId` (ID hoặc `null`), `issuable` (boolean), `missing[]`, `lines[]` và `totalAmount`. Mỗi dòng xem trước có các field của dòng phí trừ `id` và `feeName`. Mỗi phần tử trong `missing[]` gồm `feeCode` và `reason` (`READING_MISSING` hoặc `RATE_MISSING`). API chỉ tính xem trước. Thiếu đầu vào, đã có hóa đơn hoặc không có dòng phí thì `issuable: false`.
 - **Lỗi.** `400 INVALID_INPUT` cho kỳ hoặc ID lỗi. `404 APARTMENT_NOT_FOUND`.
 
+Vé tháng đủ điều kiện sinh dòng `PARKING_MONTHLY`. Khi `issuedInvoiceId` có giá trị, xem trước trả dòng phí và tổng từ hóa đơn lưu sẵn.
+
 ### `POST /apartments/{apartmentId}/invoices`
 
 - **Quyền.** `ADMIN`.
@@ -946,6 +948,12 @@ Ví dụ request khi kỹ thuật viên phát hiện thiết bị hỏng.
 - **Quyền.** `ADMIN`, `GUARD`, `HOMEOWNER`.
 - **Request.** Không cần query hoặc body.
 - **Response.** `200` với `data` là mảng `ParkingArea` sắp theo mã khu. `occupied` tính mọi lượt chưa ra, kể cả xe chưa ghi ô đỗ. `available` lấy `capacity − occupied`, tối thiểu là `0`.
+
+### `GET /parking-areas/{areaId}/spaces`
+
+- **Quyền.** `ADMIN`, `GUARD`.
+- **Response.** `200` với `data` là danh sách ô sắp theo `code`, kể cả ô `OUT_OF_SERVICE`. Mỗi ô có `vehicleType`, `operationalStatus`, `occupancyStatus` và tọa độ số `mapX`, `mapY`. `OCCUPIED` biểu thị đang có lượt sử dụng ô. `UNRECORDED_OCCUPANCY` biểu thị chưa ghi nhận lượt sử dụng ô.
+- **Khu chưa có ô.** `200` với `data: []`. Khu không tồn tại hoặc ID sai trả `404 AREA_NOT_FOUND`.
 
 ### `GET /parking-sessions`
 

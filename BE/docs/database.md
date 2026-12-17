@@ -19,10 +19,11 @@ Blue Moon dùng PostgreSQL 18. Tên database local và schema ứng dụng đề
 | [Migration 011](../database/local-db/migrations/011_parking.sql) | Loại xe cho xe và khu đỗ; phí lượt ở loại vé; một đăng ký đang hiệu lực mỗi xe; một vé tháng mỗi tháng. |
 | [Migration 012](../database/local-db/migrations/012_auth_session_used_refresh_token.sql) | Lưu mọi hash refresh token đã đổi từ lúc nâng cấp và chép hash liền trước còn lưu của phiên cũ. |
 | [Migration 013](../database/local-db/migrations/013_apartment_status_alerts.sql) | Đồng bộ trạng thái căn hộ khi ghi lịch sử và giới hạn mỗi hóa đơn có tối đa một cảnh báo `PAYMENT_DUE`. |
+| [Migration 014](../database/local-db/migrations/014_parking_monthly_fee.sql) | Khai báo loại phí `PARKING_MONTHLY`. |
 | [Seed](../database/local-db/seed.sql) | Tạo tài khoản, căn hộ, gán chủ và cư trú mẫu để kiểm tra. |
 | [Prisma schema](../prisma/schema.prisma) | Ánh xạ các bảng để code TypeScript truy vấn qua Prisma Client. |
 
-Khi tạo một volume trống, Docker Compose chạy baseline → migration 002–013 theo thứ tự → seed. Khi khởi động lại volume đã có dữ liệu, PostgreSQL dùng schema hiện có. `npm run prisma:generate` tạo client TypeScript từ `prisma/schema.prisma`. Thay đổi cấu trúc PostgreSQL được áp bằng SQL. [Cấu hình Compose](../database/local-db/compose.yaml) · [Cấu hình Prisma](../prisma.config.ts)
+Khi tạo một volume trống, Docker Compose chạy baseline → migration 002–014 theo thứ tự → seed. Khi khởi động lại volume đã có dữ liệu, PostgreSQL dùng schema hiện có. `npm run prisma:generate` tạo client TypeScript từ `prisma/schema.prisma`. Thay đổi cấu trúc PostgreSQL được áp bằng SQL. [Cấu hình Compose](../database/local-db/compose.yaml) · [Cấu hình Prisma](../prisma.config.ts)
 
 Khi thêm một migration, cập nhật thứ tự khởi tạo trong Compose cho môi trường mới. Với volume đang dùng, sao lưu, xác nhận migration nào đã áp và chạy riêng migration còn thiếu trên từng môi trường. Kiểm tra cả trường hợp dựng mới và nâng schema từ dữ liệu đã có.
 
@@ -59,6 +60,8 @@ Mỗi `fee_type` có nhiều `fee_rate`. `uq_fee_rate_open` giữ tối đa mộ
 ## Hóa đơn
 
 Backend chỉ tạo hóa đơn ở trạng thái `ISSUED` và lưu số lượng, đơn vị, đơn giá vào `invoice_item`. `line_amount` do PostgreSQL tính và làm tròn đến đồng từ migration 007. `invoice_number` là `UNIQUE` và có dạng `HD-YYYYMM-<mã căn>`, nên mỗi căn và kỳ chỉ có một hóa đơn thường kỳ. Khi phát hành, backend khóa hàng `apartment`, đọc lại chỉ số và đơn giá trong cùng transaction rồi mới ghi. Dòng điện nước trỏ tới `utility_reading`, và chỉ số đó bị khóa sửa khi hóa đơn đã phát hành. [Transaction phát hành](../src/repositories/invoice.repository.ts) · [Cách tính các dòng](../src/services/invoice.service.ts)
+
+Dòng phí vé tháng và khóa ngoại duy nhất `monthly_pass.invoice_item_id` được ghi trong cùng transaction phát hành. Cấp vé mới lấy khóa `FOR SHARE` trên căn để tuần tự với thao tác phát hành. Vé cấp sau hóa đơn giữ khóa ngoại rỗng để đối soát.
 
 ## Thanh toán
 

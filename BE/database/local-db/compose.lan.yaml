@@ -1,0 +1,8 @@
+services:
+    db:
+        ports: !reset []
+
+    backend:
+        ports: !override
+            - "127.0.0.1:${BLUE_MOON_API_PORT:-3000}:3000"
+            - "${BLUE_MOON_LAN_IP:?Set BLUE_MOON_LAN_IP to the demo laptop LAN IPv4}:${BLUE_MOON_API_PORT:-3000}:3000"

@@ -2,6 +2,7 @@ import { prisma } from "../db.ts";
 import { Prisma } from "../generated/prisma/client.ts";
 import { listRatesByFeeCode } from "./fee.repository.ts";
 import type { FeeRateRow } from "./fee.repository.ts";
+import { formatPeriod, monthlyPassPeriodStart, vietnamMonthStart } from "../utils/inputs.ts";
 
 type Tx = Prisma.TransactionClient;
 export type ApartmentScope = { kind: "admin" } | { kind: "homeowner"; accountId: bigint };
@@ -41,6 +42,7 @@ export type BillingInputs = {
     apartment: { apartment_id: bigint; apartment_number: string; area: Prisma.Decimal };
     feeTypes: { fee_type_id: bigint; fee_code: string; fee_name: string }[];
     rates: Map<string, FeeRateRow[]>;
+    monthlyPasses: { monthly_pass_id: bigint; pass_number: string }[];
     readings: {
         reading_id: bigint;
         utility_type: string;
@@ -56,6 +58,7 @@ export type InvoiceLineDraft = {
     unit: string;
     unitPrice: Prisma.Decimal;
     utilityReadingId: bigint | null;
+    monthlyPassId?: bigint;
 };
 
 async function loadBillingInputs(tx: Tx, apartmentId: bigint, period: Date): Promise<BillingInputs | null> {
@@ -74,7 +77,28 @@ async function loadBillingInputs(tx: Tx, apartmentId: bigint, period: Date): Pro
         where: { apartment_id: apartmentId, billing_period: period },
         select: { reading_id: true, utility_type: true, previous_reading: true, current_reading: true },
     });
-    return { apartment, feeTypes, rates, readings };
+    const nextPeriod = new Date(period);
+    nextPeriod.setUTCMonth(nextPeriod.getUTCMonth() + 1);
+    const start = vietnamMonthStart(period);
+    const end = vietnamMonthStart(nextPeriod);
+    const candidates = await tx.monthly_pass.findMany({
+        where: {
+            parking_registration: { apartment_id: apartmentId, requested_start_date: { lt: nextPeriod } },
+            administrative_status: "ACTIVE",
+            invoice_item_id: null,
+            OR: [
+                { valid_from: { gte: start, lt: end } },
+                { pass_number: { startsWith: `VT-${formatPeriod(period).replace("-", "")}-` } },
+            ],
+        },
+        select: { monthly_pass_id: true, pass_number: true, valid_from: true },
+        orderBy: { monthly_pass_id: "asc" },
+    });
+    const monthlyPasses = candidates.filter((pass) => {
+        const passStart = monthlyPassPeriodStart(pass.pass_number, pass.valid_from);
+        return passStart >= start && passStart < end;
+    });
+    return { apartment, feeTypes, rates, readings, monthlyPasses };
 }
 
 async function lockApartment(tx: Tx, apartmentId: bigint) {
@@ -91,9 +115,9 @@ export function previewInputs(apartmentId: bigint, period: Date, invoiceNumber: 
         if (!inputs) return null;
         const existing = await tx.invoice.findUnique({
             where: { invoice_number: invoiceNumber(inputs.apartment.apartment_number) },
-            select: { invoice_id: true },
+            select: { invoice_id: true, invoice_item: invoiceSelect.invoice_item },
         });
-        return { inputs, existingId: existing?.invoice_id ?? null };
+        return { inputs, existing };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
@@ -136,21 +160,33 @@ export async function issueInvoice(input: IssueInput) {
                 issued_at: new Date(),
                 due_date: input.dueDate,
                 document_status: "ISSUED",
-                invoice_item: {
-                    create: lines.map((line) => ({
-                        fee_type_id: line.feeTypeId,
-                        utility_reading_id: line.utilityReadingId,
-                        description: line.description,
-                        quantity: line.quantity,
-                        unit: line.unit,
-                        unit_price: line.unitPrice,
-                    })),
-                },
             },
-            select: invoiceSelect,
+            select: { invoice_id: true },
         });
-        return { kind: "created", invoice: created } as const;
-    });
+        // Insert in preview order so item IDs also preserve the displayed line order.
+        for (const line of lines) {
+            const item = await tx.invoice_item.create({
+                data: {
+                    invoice_id: created.invoice_id,
+                    fee_type_id: line.feeTypeId,
+                    utility_reading_id: line.utilityReadingId,
+                    description: line.description,
+                    quantity: line.quantity,
+                    unit: line.unit,
+                    unit_price: line.unitPrice,
+                },
+                select: { invoice_item_id: true },
+            });
+            if (line.monthlyPassId !== undefined) {
+                await tx.monthly_pass.update({
+                    where: { monthly_pass_id: line.monthlyPassId, AND: [{ invoice_item_id: null }] },
+                    data: { invoice_item_id: item.invoice_item_id },
+                });
+            }
+        }
+        const invoice = await tx.invoice.findUniqueOrThrow({ where: { invoice_id: created.invoice_id }, select: invoiceSelect });
+        return { kind: "created", invoice } as const;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 
     try {
         return await attempt();

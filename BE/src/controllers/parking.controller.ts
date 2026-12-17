@@ -1,10 +1,10 @@
 import type { Response } from "express";
 import { sendError } from "../middleware/error-handler.ts";
 import type { AuthenticatedHandler } from "../middleware/require-auth.ts";
-import { createPass, enter, exit, getAreas, getRegistrations, getSessions, register, review } from "../services/parking.service.ts";
+import { createPass, enter, exit, getAreas, getAreaSpaces, getRegistrations, getSessions, register, review } from "../services/parking.service.ts";
 
 type ParkingResult = Awaited<ReturnType<
-    typeof createPass | typeof enter | typeof exit | typeof getAreas | typeof getRegistrations | typeof getSessions | typeof register | typeof review
+    typeof createPass | typeof enter | typeof exit | typeof getAreas | typeof getAreaSpaces | typeof getRegistrations | typeof getSessions | typeof register | typeof review
 >>;
 
 function sendResult(response: Response, result: ParkingResult) {
@@ -36,6 +36,8 @@ function sendResult(response: Response, result: ParkingResult) {
             return sendError(response, 409, "REGISTRATION_NOT_APPROVED", `A pass needs an approved registration; it is ${result.status}.`);
         case "area-not-found":
             return sendError(response, 409, "AREA_NOT_FOUND", "Parking area was not found.", [{ field: "areaId", reason: "NOT_FOUND" }]);
+        case "map-area-not-found":
+            return sendError(response, 404, "AREA_NOT_FOUND", "Parking area was not found.");
         case "area-closed":
             return sendError(response, 409, "AREA_CLOSED", "The parking area is not open.");
         case "vehicle-type-required":
@@ -69,6 +71,9 @@ export const createPassController: AuthenticatedHandler = async (request, respon
 };
 export const listAreasController: AuthenticatedHandler = async (_request, response) => {
     sendResult(response, await getAreas(response.locals.user));
+};
+export const listAreaSpacesController: AuthenticatedHandler = async (request, response) => {
+    sendResult(response, await getAreaSpaces(response.locals.user, request.params.areaId));
 };
 export const checkInController: AuthenticatedHandler = async (request, response) => {
     sendResult(response, await enter(response.locals.user, request.body));

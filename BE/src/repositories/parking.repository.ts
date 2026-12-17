@@ -1,6 +1,6 @@
 import { prisma } from "../db.ts";
 import { Prisma } from "../generated/prisma/client.ts";
-import { parsePeriod, vietnamMonthStart } from "../utils/inputs.ts";
+import { monthlyPassPeriodStart, vietnamMonthStart } from "../utils/inputs.ts";
 import { findCurrentOwnershipForApartment, lockApartmentsForOwnership } from "./ownership.repository.ts";
 
 type Tx = Prisma.TransactionClient;
@@ -132,6 +132,8 @@ export function issuePass(input: PassInput) {
         );
         if (existing) return { kind: "ok", registration, isNew: false } as const;
 
+        // Serialize new passes with invoice issuance for this apartment.
+        await lockApartmentsForOwnership(tx, [registration.apartment.apartment_id]);
         await tx.monthly_pass.create({
             data: {
                 registration_id: input.registrationId,
@@ -166,6 +168,25 @@ export async function listAreas() {
         },
     });
     return areas.map(({ _count, ...area }) => ({ ...area, occupied: _count.parking_session }));
+}
+
+export async function listAreaSpaces(areaId: bigint) {
+    const rows = await prisma.$queryRaw<({
+        space_code: string;
+        allowed_vehicle_type: string;
+        operational_status: string;
+        occupancy_status: string;
+        map_x: Prisma.Decimal;
+        map_y: Prisma.Decimal;
+    } | { space_code: null })[]>`
+        SELECT s.space_code, s.allowed_vehicle_type, s.operational_status, s.occupancy_status, s.map_x, s.map_y
+        FROM blue_moon.parking_area a
+        LEFT JOIN blue_moon.parking_space_status s ON s.parking_area_id = a.parking_area_id
+        WHERE a.parking_area_id = ${areaId}
+        ORDER BY s.space_code
+    `;
+    if (rows.length === 0) return null;
+    return rows.filter((row) => row.space_code !== null);
 }
 
 // ---------- Xe vào, xe ra ----------
@@ -215,10 +236,7 @@ async function findEntryPass(tx: Tx, vehicleId: bigint, at: Date) {
         },
     });
     return active.find((pass) => {
-        // The API's pass number preserves the intended calendar month when an older timestamp shifted.
-        const match = /^VT-(\d{4})(\d{2})-\d{6,}$/.exec(pass.pass_number);
-        const period = match ? parsePeriod(`${match[1]}-${match[2]}`) : null;
-        const start = period ? vietnamMonthStart(period) : pass.valid_from;
+        const start = monthlyPassPeriodStart(pass.pass_number, pass.valid_from);
         return start <= at && isAllowedMonth(start, pass.parking_registration.requested_start_date);
     });
 }
