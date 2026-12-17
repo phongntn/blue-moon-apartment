@@ -114,6 +114,7 @@ export function createAuthService(signingKey: Uint8Array) {
     const refreshToken = newRefreshToken();
     const expiresAt = new Date(Date.now() + refreshIdleLifetimeMs);
     const session = await createSession(account.account_id, hashRefreshToken(refreshToken), expiresAt);
+    if (!session) return { kind: "invalid-credentials" };
 
     return {
       kind: "authenticated",

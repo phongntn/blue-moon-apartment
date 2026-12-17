@@ -20,7 +20,8 @@ Các path trong bảng tính từ `/api/v1`.
 | `POST /apartments/{id}/ownership-transfers` | `ADMIN` | `201`, kết thúc lần gán đang hiệu lực và tạo lần gán mới. |
 | `GET /accounts` | `ADMIN` | `200`, tra cứu theo `role`, `status`, `q` và trả `meta` để phân trang. |
 | `POST /accounts` | `ADMIN` | `201`, tạo tài khoản `HOMEOWNER` ở trạng thái `ACTIVE`. |
-| `PATCH /accounts/{id}/status` | `ADMIN` | `200`, khóa tài khoản `HOMEOWNER`. Gửi lại khi đã khóa vẫn trả `200`. |
+| `PATCH /accounts/{id}/status` | `ADMIN` | `200`, khóa hoặc mở khóa tài khoản `HOMEOWNER`. Gửi lại trạng thái hiện tại vẫn trả `200`. |
+| `GET /operation-map/floors/{floor}` | `ADMIN` | `200`, căn hộ, chủ hiệu lực, thiết bị và cảnh báo cháy chưa xử lý theo tầng. |
 | `GET /apartments/{apartmentId}/residencies` | `ADMIN`, `HOMEOWNER` có quyền hiện tại với căn | `200`, trả cư trú hiện tại hoặc lịch sử theo `scope`. |
 | `POST /apartments/{apartmentId}/residencies` | `ADMIN` | `201`, ghi nhận vào ở cho cư dân mới hoặc đã có hồ sơ. |
 | `PATCH /apartments/{apartmentId}/residents/{residentId}` | `ADMIN`, `HOMEOWNER` có quyền hiện tại với căn | `200`, sửa tên hoặc số điện thoại của người đang cư trú tại căn. |
@@ -34,6 +35,9 @@ Các path trong bảng tính từ `/api/v1`.
 | `POST /apartments/{apartmentId}/invoices` | `ADMIN` | `201`, phát hành hóa đơn của kỳ. Phát hành lại cùng kỳ trả `200` với hóa đơn đã có. |
 | `GET /invoices` | `ADMIN`, `HOMEOWNER` | `200`, danh sách hóa đơn theo quyền, lọc theo `apartmentId`, `period`, `status`. |
 | `GET /invoices/{invoiceId}` | `ADMIN`, `HOMEOWNER` có quyền hiện tại với căn | `200`, chi tiết hóa đơn kèm các dòng phí. |
+| `POST /invoices/{invoiceId}/payment-due-reminder` | `ADMIN` | `200`, kết quả gửi nhắc hạn thủ công cho một hóa đơn. |
+| `GET /alerts` | `HOMEOWNER` | `200`, nhắc hạn đã phân phối cho chính tài khoản và còn trong quyền xem. |
+| `PATCH /alerts/{id}/receipt` | `HOMEOWNER` | `200`, lưu thời điểm đọc lần đầu với body `{"read":true}`. |
 | `POST /payments` | `ADMIN`, `HOMEOWNER` với hóa đơn của căn đang sở hữu | `201`, tạo giao dịch chờ xác nhận. Cùng người tạo gửi lại đúng nội dung và còn quyền xem ít nhất một khoản phân bổ nhận `200`. |
 | `GET /payments`, `GET /payments/{paymentId}` | `ADMIN`, `HOMEOWNER` | `200`, giao dịch theo quyền. Chủ nhà chỉ thấy khoản thuộc căn đang sở hữu. |
 | `POST /payments/{paymentId}/confirm` | `ADMIN` | `200`, xác nhận đã nhận tiền với mã giao dịch hoặc số phiếu thu. Gửi lại cùng mã không đổi kết quả. |
@@ -126,11 +130,11 @@ Khi chuyển chủ, gọi `GET /apartments/{id}` bằng quyền `ADMIN` để l�
 
 Cả hai thao tác cần `reason` dài 1–500 ký tự sau khi bỏ khoảng trắng ở hai đầu. Response `201` chứa ID lần gán mới trong `data.id`. Chuyển chủ còn trả `data.previousAssignmentId`. Sau khi thành công, tải lại chi tiết căn và danh sách căn đang hiển thị.
 
-## Tạo và khóa tài khoản chủ nhà
+## Tạo, khóa và mở khóa tài khoản chủ nhà
 
 `POST /accounts` nhận `username`, `displayName`, `email`, `password` và `phoneNumber` nếu có. Backend chuẩn hóa `username` và `email` thành chữ thường sau khi bỏ khoảng trắng ở hai đầu. Mật khẩu cần ít nhất 12 ký tự và tối đa 72 byte UTF-8. Response có `data` gồm `id`, `username`, `displayName`, `role` và `status`.
 
-Gửi `{"status":"LOCKED"}` đến `PATCH /accounts/{id}/status` với ID tài khoản chủ nhà. Sau khi khóa, lần đăng nhập tiếp theo trả `401 INVALID_CREDENTIALS`. Mọi phiên của tài khoản bị thu hồi: gọi API được bảo vệ bằng token cũ trả `401 UNAUTHORIZED`, refresh trả `401 INVALID_REFRESH_TOKEN`. Bản ghi gán chủ và cư trú được lưu nguyên.
+Gửi `{"status":"LOCKED"}` đến `PATCH /accounts/{id}/status` với ID tài khoản chủ nhà. Sau khi khóa, lần đăng nhập tiếp theo trả `401 INVALID_CREDENTIALS` và mọi phiên của tài khoản bị thu hồi. Gửi `{"status":"ACTIVE"}` đến cùng endpoint để mở khóa. Chủ nhà cần đăng nhập lại để nhận phiên mới.
 
 ## Ghi nhận và cập nhật cư trú
 

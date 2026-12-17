@@ -2,7 +2,7 @@ import { sendError } from "../middleware/error-handler.ts";
 import type { AuthenticatedHandler } from "../middleware/require-auth.ts";
 import {
     createAccount,
-    lockAccount,
+    updateAccountStatus,
     listAccounts,
 } from "../services/account.service.ts";
 
@@ -40,11 +40,11 @@ export const createAccountController: AuthenticatedHandler = async (
     }
 };
 
-export const lockAccountController: AuthenticatedHandler = async (
+export const updateAccountStatusController: AuthenticatedHandler = async (
     request,
     response,
 ) => {
-    const result = await lockAccount(
+    const result = await updateAccountStatus(
         response.locals.user,
         request.params.id,
         request.body,
@@ -59,14 +59,14 @@ export const lockAccountController: AuthenticatedHandler = async (
                 response,
                 403,
                 "FORBIDDEN",
-                "Only admins can lock accounts.",
+                "Only admins can change account status.",
             );
         case "invalid-input":
             return sendError(
                 response,
                 400,
                 "INVALID_INPUT",
-                "Account ID and lock status are invalid.",
+                "Account ID or requested status is invalid.",
             );
         case "not-found":
             return sendError(
@@ -80,7 +80,7 @@ export const lockAccountController: AuthenticatedHandler = async (
                 response,
                 409,
                 "ACCOUNT_STATUS_CONFLICT",
-                "The account cannot be locked from its current status.",
+                "The account cannot transition from its current status.",
             );
     }
 };
