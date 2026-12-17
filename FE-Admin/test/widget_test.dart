@@ -1948,4 +1948,213 @@ void main() {
     expect(sentAllocations![0]['amount'], '500000');
     expect(sentAllocations![1]['amount'], '300000');
   });
+
+  testWidgets(
+    'Admin can unlock account, send payment-due reminder, and view PARKING_MONTHLY invoice line',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      String? patchedStatus;
+      bool reminderCalled = false;
+      String accountStatus = 'LOCKED';
+
+      final mockClient = MockClient((request) async {
+        final path = request.url.path;
+        if (path.endsWith('/auth/login')) {
+          return http.Response(
+            jsonEncode({
+              'data': {
+                'accessToken': 'token-admin',
+                'refreshToken': 'refresh-admin',
+                'tokenType': 'Bearer',
+                'expiresIn': 900,
+                'user': {
+                  'id': '1',
+                  'username': 'admin',
+                  'role': 'ADMIN',
+                  'status': 'ACTIVE',
+                },
+              },
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        if (path.endsWith('/apartments')) {
+          return http.Response(
+            jsonEncode({
+              'data': [
+                {
+                  'id': '101',
+                  'apartmentNumber': 'A101',
+                  'floorNumber': 1,
+                  'area': '72.50',
+                },
+              ],
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        if (path.endsWith('/accounts') && request.method == 'GET') {
+          return http.Response(
+            jsonEncode({
+              'data': [
+                {
+                  'id': '88',
+                  'username': 'hung_locked',
+                  'displayName': 'Hùng Bị Khóa',
+                  'role': 'HOMEOWNER',
+                  'status': accountStatus,
+                },
+              ],
+              'meta': {'page': 1, 'pageSize': 20, 'total': 1},
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        if (path.endsWith('/accounts/88/status') &&
+            request.method == 'PATCH') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          patchedStatus = body['status']?.toString();
+          accountStatus = patchedStatus ?? accountStatus;
+          return http.Response(
+            jsonEncode({
+              'data': {
+                'id': '88',
+                'username': 'hung_locked',
+                'displayName': 'Hùng Bị Khóa',
+                'role': 'HOMEOWNER',
+                'status': accountStatus,
+              },
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        if (path.endsWith('/invoices') && request.method == 'GET') {
+          return http.Response(
+            jsonEncode({
+              'data': [
+                {
+                  'id': '101',
+                  'invoiceNumber': 'HD-202612-A101',
+                  'apartmentId': '101',
+                  'apartmentNumber': 'A101',
+                  'period': '2026-12',
+                  'status': 'ISSUED',
+                  'issuedAt': '2026-12-01T00:00:00.000Z',
+                  'dueDate': '2026-12-25',
+                  'totalAmount': '1700000',
+                  'paidAmount': '0',
+                  'outstandingAmount': '1700000',
+                  'pendingAmount': '0',
+                  'payableAmount': '1700000',
+                  'paymentStatus': 'UNPAID',
+                },
+              ],
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        if (path.endsWith('/invoices/101/payment-due-reminder') &&
+            request.method == 'POST') {
+          reminderCalled = true;
+          return http.Response(
+            jsonEncode({
+              'data': {'outcome': 'DELIVERED', 'alertId': '44'},
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        if (path.endsWith('/apartments/101/invoice-preview') &&
+            request.method == 'GET') {
+          return http.Response(
+            jsonEncode({
+              'data': {
+                'apartmentId': '101',
+                'apartmentNumber': 'A101',
+                'period': '2026-12',
+                'invoiceNumber': 'HD-202612-A101',
+                'issuedInvoiceId': null,
+                'issuable': true,
+                'missing': [],
+                'lines': [
+                  {
+                    'feeCode': 'MANAGEMENT',
+                    'feeName': 'Phí quản lý',
+                    'description': '72.5 m2',
+                    'quantity': '72.5',
+                    'unit': 'm2',
+                    'unitPrice': '10000',
+                    'amount': '725000',
+                  },
+                  {
+                    'feeCode': 'PARKING_MONTHLY',
+                    'feeName': 'Phí gửi xe tháng',
+                    'description': '30A-999.99',
+                    'quantity': '1',
+                    'unit': 'xe/tháng',
+                    'unitPrice': '975000',
+                    'amount': '975000',
+                  },
+                ],
+                'totalAmount': '1700000',
+              },
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        return http.Response('{}', 404);
+      });
+
+      final apiClient = ApiClient(
+        session: AuthSession(),
+        httpClient: mockClient,
+        baseUrl: 'http://127.0.0.1:3000/api/v1',
+      );
+
+      await tester.pumpWidget(BlueMoonApp(apiClient: apiClient));
+      await tester.enterText(find.byType(TextFormField).at(0), 'admin');
+      await tester.enterText(find.byType(TextFormField).at(1), 'secret123456');
+      await tester.tap(find.text('Đăng nhập'));
+      await tester.pumpAndSettle();
+
+      // 1. Unlock LOCKED homeowner account
+      await tester.tap(find.text('Quản lý Tài khoản'));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).last, const Offset(0, -350));
+      await tester.pumpAndSettle();
+      expect(find.text('hung_locked'), findsOneWidget);
+      await tester.tap(find.text('Mở khóa'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Xác nhận mở khóa'));
+      await tester.pumpAndSettle();
+      expect(patchedStatus, 'ACTIVE');
+
+      // 2. Send payment-due reminder & preview PARKING_MONTHLY line
+      await tester.tap(find.text('Quản lý Hóa đơn'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Nhắc hạn'));
+      await tester.pumpAndSettle();
+      expect(reminderCalled, isTrue);
+      expect(
+        find.text('Đã gửi nhắc hạn cho HD-202612-A101 (Alert #44).'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Lập & Phát hành Hóa đơn'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Xem trước hóa đơn (Preview)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Phí gửi xe tháng (30A-999.99)'), findsOneWidget);
+    },
+  );
 }

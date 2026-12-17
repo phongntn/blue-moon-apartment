@@ -186,13 +186,23 @@ class _AccountsViewState extends State<AccountsView> {
     return e.message;
   }
 
-  Future<void> _lockAccountById(String accountId) async {
+  Future<void> _updateAccountStatus(
+    String accountId,
+    String targetStatus,
+  ) async {
+    final isLock = targetStatus == 'LOCKED';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Khóa tài khoản #$accountId?'),
-        content: const Text(
-          'Tài khoản này sẽ không thể đăng nhập và mọi phiên đang hoạt động sẽ bị thu hồi ngay lập tức. Hồ sơ căn hộ và cư trú vẫn được giữ nguyên.',
+        title: Text(
+          isLock
+              ? 'Khóa tài khoản #$accountId?'
+              : 'Mở khóa tài khoản #$accountId?',
+        ),
+        content: Text(
+          isLock
+              ? 'Tài khoản này sẽ không thể đăng nhập và mọi phiên đang hoạt động sẽ bị thu hồi ngay lập tức. Hồ sơ căn hộ và cư trú vẫn được giữ nguyên.'
+              : 'Tài khoản này sẽ được chuyển về ACTIVE và có thể đăng nhập lại. Các phiên đã thu hồi trước đó vẫn giữ nguyên.',
         ),
         actions: [
           TextButton(
@@ -202,9 +212,10 @@ class _AccountsViewState extends State<AccountsView> {
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFFDC2626),
+              backgroundColor:
+                  isLock ? const Color(0xFFDC2626) : const Color(0xFF15803D),
             ),
-            child: const Text('Xác nhận khóa'),
+            child: Text(isLock ? 'Xác nhận khóa' : 'Xác nhận mở khóa'),
           ),
         ],
       ),
@@ -220,7 +231,7 @@ class _AccountsViewState extends State<AccountsView> {
     try {
       final res = await widget.apiClient.patch(
         '/accounts/$accountId/status',
-        body: {'status': 'LOCKED'},
+        body: {'status': targetStatus},
       );
       final updated = HomeownerAccountRecord.fromJson(
         res['data'] as Map<String, dynamic>,
@@ -228,8 +239,15 @@ class _AccountsViewState extends State<AccountsView> {
       if (!mounted) return;
       setState(() {
         _upsertSessionAccount(updated);
+        final dirIdx =
+            _directoryAccounts.indexWhere((a) => a.id == updated.id);
+        if (dirIdx >= 0) {
+          _directoryAccounts = List<HomeownerAccountRecord>.from(
+            _directoryAccounts,
+          )..[dirIdx] = updated;
+        }
         _lockSuccess =
-            'Tài khoản #${updated.id} (${updated.username}) đang ở trạng thái LOCKED.';
+            'Tài khoản #${updated.id} (${updated.username}) đang ở trạng thái ${updated.status}.';
         _lockIdCtrl.clear();
       });
     } on ApiException catch (e) {
@@ -507,7 +525,7 @@ class _AccountsViewState extends State<AccountsView> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              'Khóa tài khoản Chủ nhà (PATCH /accounts/{id}/status)',
+              'Khóa / Mở khóa tài khoản Chủ nhà (PATCH /accounts/{id}/status)',
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
@@ -516,7 +534,7 @@ class _AccountsViewState extends State<AccountsView> {
             ),
             const SizedBox(height: 6),
             const Text(
-              'Thu hồi toàn bộ phiên đăng nhập hiện có nhưng vẫn giữ nguyên lịch sử căn hộ và cư trú.',
+              'Chuyển trạng thái giữa ACTIVE và LOCKED. Khóa thu hồi phiên hiện có; mở khóa cho phép đăng nhập lại.',
               style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
             ),
             const SizedBox(height: 16),
@@ -534,7 +552,7 @@ class _AccountsViewState extends State<AccountsView> {
             TextFormField(
               controller: _lockIdCtrl,
               decoration: const InputDecoration(
-                labelText: 'ID Tài khoản Chủ nhà cần khóa *',
+                labelText: 'ID Tài khoản Chủ nhà *',
                 hintText: 'VD: 12',
                 border: OutlineInputBorder(),
               ),
@@ -548,26 +566,54 @@ class _AccountsViewState extends State<AccountsView> {
             ),
             const SizedBox(height: 18),
 
-            Align(
-              alignment: Alignment.centerRight,
-              child: FilledButton.icon(
-                onPressed: _locking
-                    ? null
-                    : () {
-                        if (_lockFormKey.currentState!.validate()) {
-                          _lockAccountById(_lockIdCtrl.text.trim());
-                        }
-                      },
-                icon: const Icon(Icons.lock_outline, size: 18),
-                label: Text(_locking ? 'Đang khóa...' : 'Khóa tài khoản'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFFDC2626),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 18,
-                    vertical: 14,
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  onPressed: _locking
+                      ? null
+                      : () {
+                          if (_lockFormKey.currentState!.validate()) {
+                            _updateAccountStatus(
+                              _lockIdCtrl.text.trim(),
+                              'ACTIVE',
+                            );
+                          }
+                        },
+                  icon: const Icon(Icons.lock_open_outlined, size: 18),
+                  label: const Text('Mở khóa (ACTIVE)'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF15803D),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
+                    ),
                   ),
                 ),
-              ),
+                FilledButton.icon(
+                  onPressed: _locking
+                      ? null
+                      : () {
+                          if (_lockFormKey.currentState!.validate()) {
+                            _updateAccountStatus(
+                              _lockIdCtrl.text.trim(),
+                              'LOCKED',
+                            );
+                          }
+                        },
+                  icon: const Icon(Icons.lock_outline, size: 18),
+                  label: Text(_locking ? 'Đang xử lý...' : 'Khóa tài khoản'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFDC2626),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -722,11 +768,44 @@ class _AccountsViewState extends State<AccountsView> {
                             ),
                           ),
                           Expanded(
-                            flex: 2,
-                            child: TextButton.icon(
-                              onPressed: () => _copyId(acc.id),
-                              icon: const Icon(Icons.copy, size: 15),
-                              label: const Text('Copy ID'),
+                            flex: 3,
+                            child: Wrap(
+                              spacing: 4,
+                              children: [
+                                TextButton.icon(
+                                  onPressed: () => _copyId(acc.id),
+                                  icon: const Icon(Icons.copy, size: 15),
+                                  label: const Text('Copy ID'),
+                                ),
+                                if (acc.role == 'HOMEOWNER' &&
+                                    acc.status == 'ACTIVE')
+                                  TextButton(
+                                    onPressed: _locking
+                                        ? null
+                                        : () => _updateAccountStatus(
+                                              acc.id,
+                                              'LOCKED',
+                                            ),
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: const Color(0xFFDC2626),
+                                    ),
+                                    child: const Text('Khóa'),
+                                  ),
+                                if (acc.role == 'HOMEOWNER' &&
+                                    acc.status == 'LOCKED')
+                                  TextButton(
+                                    onPressed: _locking
+                                        ? null
+                                        : () => _updateAccountStatus(
+                                              acc.id,
+                                              'ACTIVE',
+                                            ),
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: const Color(0xFF15803D),
+                                    ),
+                                    child: const Text('Mở khóa'),
+                                  ),
+                              ],
                             ),
                           ),
                         ],
@@ -893,12 +972,29 @@ class _AccountsViewState extends State<AccountsView> {
                                     TextButton(
                                       onPressed: _locking
                                           ? null
-                                          : () => _lockAccountById(acc.id),
+                                          : () => _updateAccountStatus(
+                                                acc.id,
+                                                'LOCKED',
+                                              ),
                                       style: TextButton.styleFrom(
                                         foregroundColor:
                                             const Color(0xFFDC2626),
                                       ),
                                       child: const Text('Khóa'),
+                                    ),
+                                  if (acc.status == 'LOCKED')
+                                    TextButton(
+                                      onPressed: _locking
+                                          ? null
+                                          : () => _updateAccountStatus(
+                                                acc.id,
+                                                'ACTIVE',
+                                              ),
+                                      style: TextButton.styleFrom(
+                                        foregroundColor:
+                                            const Color(0xFF15803D),
+                                      ),
+                                      child: const Text('Mở khóa'),
                                     ),
                                 ],
                               ),
