@@ -162,3 +162,54 @@ String formatSaleStatus(String status) {
       return status;
   }
 }
+
+class ApartmentStatusHistoryItem {
+  final String id;
+  final String changeType;
+  final String previousStatus;
+  final String newStatus;
+  final DateTime changedAt;
+
+  const ApartmentStatusHistoryItem({
+    required this.id,
+    required this.changeType,
+    required this.previousStatus,
+    required this.newStatus,
+    required this.changedAt,
+  });
+
+  String get changeTypeLabel {
+    switch (changeType) {
+      case 'HANDOVER':
+      case 'HANDOVER_STATUS':
+        return 'Trạng thái bàn giao';
+      case 'SALE':
+      case 'SALE_STATUS':
+        return 'Trạng thái mua bán';
+      default:
+        return changeType;
+    }
+  }
+
+  String formatStatusLabel(String status) {
+    if (status == 'HANDED_OVER' || status == 'NOT_HANDED_OVER') {
+      return formatHandoverStatus(status);
+    }
+    if (status == 'SOLD' || status == 'UNSOLD') {
+      return formatSaleStatus(status);
+    }
+    return status;
+  }
+
+  factory ApartmentStatusHistoryItem.fromJson(Map<String, dynamic> json) {
+    return ApartmentStatusHistoryItem(
+      id: json['id'].toString(),
+      changeType: (json['changeType'] as String?) ?? '',
+      previousStatus: (json['previousStatus'] as String?) ?? '',
+      newStatus: (json['newStatus'] as String?) ?? '',
+      changedAt:
+          DateTime.tryParse(json['changedAt']?.toString() ?? '') ??
+          DateTime.now(),
+    );
+  }
+}

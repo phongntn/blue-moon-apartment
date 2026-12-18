@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../../core/api_client.dart';
 import '../../core/auth_session.dart';
+import '../announcements/alert_models.dart';
 import '../announcements/announcement_models.dart';
 import '../announcements/announcements_tab.dart';
 import '../apartments/apartment_detail_screen.dart';
@@ -81,17 +82,27 @@ class _ResidentHomeScreenState extends State<ResidentHomeScreen> {
   }
 
   Future<void> _fetchUnreadAnnouncementCount() async {
+    var unreadAnnouncements = 0;
+    var unreadAlerts = 0;
     try {
       final res = await widget.apiClient.get('/announcements');
       final rawList = (res['data'] as List<dynamic>?) ?? const [];
-      final unread = rawList
+      unreadAnnouncements = rawList
           .map((e) => AnnouncementItem.fromJson(e as Map<String, dynamic>))
           .where((a) => !a.isRead)
           .length;
-      if (mounted) {
-        setState(() => _unreadAnnouncementCount = unread);
-      }
     } catch (_) {}
+    try {
+      final res = await widget.apiClient.get('/alerts');
+      final rawList = (res['data'] as List<dynamic>?) ?? const [];
+      unreadAlerts = rawList
+          .map((e) => PaymentAlertItem.fromJson(e as Map<String, dynamic>))
+          .where((a) => !a.isRead)
+          .length;
+    } catch (_) {}
+    if (mounted) {
+      setState(() => _unreadAnnouncementCount = unreadAnnouncements + unreadAlerts);
+    }
   }
 
   Future<void> _fetchApartments() async {

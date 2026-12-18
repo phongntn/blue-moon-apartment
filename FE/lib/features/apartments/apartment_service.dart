@@ -24,6 +24,18 @@ class ApartmentService {
         .toList();
   }
 
+  Future<List<ApartmentStatusHistoryItem>> getStatusHistory(
+    String apartmentId,
+  ) async {
+    final res = await apiClient.get('/apartments/$apartmentId/status-history');
+    final raw = (res['data'] as List<dynamic>?) ?? const [];
+    return raw
+        .map(
+          (e) => ApartmentStatusHistoryItem.fromJson(e as Map<String, dynamic>),
+        )
+        .toList();
+  }
+
   Future<void> updateResident({
     required String apartmentId,
     required String residentId,

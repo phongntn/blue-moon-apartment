@@ -24,12 +24,17 @@ class ApartmentDetailScreen extends StatefulWidget {
 class _ApartmentDetailScreenState extends State<ApartmentDetailScreen> {
   late final ApartmentService _apartmentService;
   bool _loading = true;
-  bool _showHistory = false;
+  int _tabIndex = 0; // 0 = Đang cư trú, 1 = Lịch sử cư trú, 2 = Trạng thái
   String? _error;
   bool _accessRevoked = false;
 
   ApartmentDetail? _detail;
   List<ResidencyItem> _residencies = const [];
+
+  bool _loadingStatusHistory = false;
+  bool _statusHistoryLoaded = false;
+  String? _statusHistoryError;
+  List<ApartmentStatusHistoryItem> _statusHistory = const [];
 
   @override
   void initState() {
@@ -46,7 +51,7 @@ class _ApartmentDetailScreenState extends State<ApartmentDetailScreen> {
     });
 
     try {
-      final scope = _showHistory ? 'all' : 'current';
+      final scope = _tabIndex == 1 ? 'all' : 'current';
       final results = await Future.wait([
         _apartmentService.getApartmentDetail(widget.apartmentId),
         _apartmentService.getResidencies(widget.apartmentId, scope: scope),
@@ -73,6 +78,41 @@ class _ApartmentDetailScreenState extends State<ApartmentDetailScreen> {
       }
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _loadStatusHistory() async {
+    setState(() {
+      _loadingStatusHistory = true;
+      _statusHistoryError = null;
+    });
+
+    try {
+      final history =
+          await _apartmentService.getStatusHistory(widget.apartmentId);
+      if (!mounted) return;
+      setState(() {
+        _statusHistory = history;
+        _statusHistoryLoaded = true;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.statusCode == 404) {
+        setState(() {
+          _accessRevoked = true;
+          _error = 'Bạn không còn quyền xem căn hộ này.';
+        });
+      } else {
+        setState(() => _statusHistoryError = e.message);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _statusHistoryError = 'Không thể tải lịch sử trạng thái căn hộ.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loadingStatusHistory = false);
     }
   }
 
@@ -109,7 +149,7 @@ class _ApartmentDetailScreenState extends State<ApartmentDetailScreen> {
           : _error != null
           ? _buildErrorView()
           : RefreshIndicator(
-              onRefresh: _loadData,
+              onRefresh: _tabIndex == 2 ? _loadStatusHistory : _loadData,
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
                 children: [
@@ -117,7 +157,9 @@ class _ApartmentDetailScreenState extends State<ApartmentDetailScreen> {
                   const SizedBox(height: 16),
                   _buildSegmentedTabs(),
                   const SizedBox(height: 14),
-                  if (_residencies.isEmpty)
+                  if (_tabIndex == 2)
+                    ..._buildStatusHistoryContent()
+                  else if (_residencies.isEmpty)
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 28),
                       child: Text(
@@ -173,16 +215,101 @@ class _ApartmentDetailScreenState extends State<ApartmentDetailScreen> {
 
   Widget _buildSegmentedTabs() {
     return SegmentedTabBar(
-      labels: const ['Đang cư trú', 'Lịch sử cư trú'],
-      selectedIndex: _showHistory ? 1 : 0,
+      labels: const ['Đang cư trú', 'Lịch sử cư trú', 'Trạng thái'],
+      selectedIndex: _tabIndex,
       onChanged: (index) {
-        final nextShowHistory = index == 1;
-        if (_showHistory != nextShowHistory) {
-          setState(() => _showHistory = nextShowHistory);
+        if (_tabIndex == index) return;
+        final prevTab = _tabIndex;
+        setState(() => _tabIndex = index);
+        if (index == 2) {
+          if (!_statusHistoryLoaded && !_loadingStatusHistory) {
+            _loadStatusHistory();
+          }
+        } else if (prevTab != index) {
           _loadData();
         }
       },
     );
+  }
+
+  List<Widget> _buildStatusHistoryContent() {
+    if (_loadingStatusHistory) {
+      return const [
+        Padding(
+          padding: EdgeInsets.symmetric(vertical: 32),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      ];
+    }
+
+    if (_statusHistoryError != null) {
+      return [
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFEF2F2),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFDC2626)),
+          ),
+          child: Column(
+            children: [
+              Text(
+                _statusHistoryError!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Color(0xFFB91C1C), fontSize: 13),
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton(
+                onPressed: _loadStatusHistory,
+                child: const Text('Thử lại'),
+              ),
+            ],
+          ),
+        ),
+      ];
+    }
+
+    if (_statusHistory.isEmpty) {
+      return const [
+        Padding(
+          padding: EdgeInsets.symmetric(vertical: 28),
+          child: Text(
+            'Chưa có lịch sử thay đổi trạng thái.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Color(0xFF64748B)),
+          ),
+        ),
+      ];
+    }
+
+    return _statusHistory.map((item) {
+      final prevLabel = item.formatStatusLabel(item.previousStatus);
+      final nextLabel = item.formatStatusLabel(item.newStatus);
+      return Card(
+        margin: const EdgeInsets.only(bottom: 10),
+        elevation: 0,
+        color: const Color(0xFFF8FAFC),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: const BorderSide(color: Color(0xFFCBD5E1)),
+        ),
+        child: ListTile(
+          leading: const CircleAvatar(
+            backgroundColor: Color(0xFFE2E8F0),
+            child: Icon(Icons.history, color: Color(0xFF263852)),
+          ),
+          title: Text(
+            item.changeTypeLabel,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          ),
+          subtitle: Text(
+            '$prevLabel → $nextLabel\n${formatDateTime(item.changedAt)}',
+            style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+          ),
+          isThreeLine: true,
+        ),
+      );
+    }).toList();
   }
 
   Widget _buildResidencyCard(ResidencyItem item) {

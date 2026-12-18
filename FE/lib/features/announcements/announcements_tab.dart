@@ -1,5 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import '../../core/api_client.dart';
+import '../../core/date_formatters.dart';
+import '../../core/widgets/segmented_tab_bar.dart';
+import '../billing/invoice_detail_screen.dart';
+import 'alert_models.dart';
 import 'announcement_detail_screen.dart';
 import 'announcement_models.dart';
 
@@ -18,21 +22,101 @@ class AnnouncementsTab extends StatefulWidget {
 }
 
 class _AnnouncementsTabState extends State<AnnouncementsTab> {
+  int _sectionIndex = 0; // 0 = Thông báo BQL, 1 = Nhắc hạn thanh toán
   bool _loading = true;
   bool _onlyUnread = false;
   String? _error;
   List<AnnouncementItem> _announcements = const [];
 
+  bool _loadingAlerts = true;
+  String? _alertsError;
+  List<PaymentAlertItem> _alerts = const [];
+
   @override
   void initState() {
     super.initState();
-    _fetchAnnouncements();
+    _fetchAll();
   }
 
-  int get _unreadCount => _announcements.where((a) => !a.isRead).length;
+  int get _unreadCount =>
+      _announcements.where((a) => !a.isRead).length +
+      _alerts.where((a) => !a.isRead).length;
 
   void _notifyUnreadCount() {
     widget.onUnreadCountChanged?.call(_unreadCount);
+  }
+
+  Future<void> _fetchAll() {
+    return Future.wait([_fetchAnnouncements(), _fetchAlerts()]);
+  }
+
+  Future<void> _fetchAlerts() async {
+    setState(() {
+      _loadingAlerts = true;
+      _alertsError = null;
+    });
+
+    try {
+      final res = await widget.apiClient.get('/alerts');
+      final rawList = (res['data'] as List<dynamic>?) ?? const [];
+      final list = rawList
+          .map((e) => PaymentAlertItem.fromJson(e as Map<String, dynamic>))
+          .toList();
+      if (!mounted) return;
+      setState(() => _alerts = list);
+      _notifyUnreadCount();
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _alertsError = e.statusCode == 404 ? null : e.message;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _alertsError = 'Không thể tải danh sách nhắc hạn thanh toán.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _loadingAlerts = false);
+    }
+  }
+
+  Future<void> _openAlert(PaymentAlertItem alert) async {
+    if (!alert.isRead) {
+      try {
+        final res = await widget.apiClient.patch(
+          '/alerts/${alert.id}/receipt',
+          body: {'read': true},
+        );
+        final data = res['data'] as Map<String, dynamic>?;
+        final readAt = DateTime.tryParse(data?['readAt']?.toString() ?? '') ??
+            DateTime.now();
+        if (mounted) {
+          setState(() {
+            _alerts = _alerts
+                .map((a) => a.id == alert.id ? a.copyWith(readAt: readAt) : a)
+                .toList();
+          });
+          _notifyUnreadCount();
+        }
+      } catch (_) {
+        // Không chặn mở hóa đơn nếu đánh dấu đã đọc lỗi tạm thời.
+      }
+    }
+
+    if (!mounted) return;
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => InvoiceDetailScreen(
+          apiClient: widget.apiClient,
+          invoiceId: alert.invoiceId,
+        ),
+      ),
+    );
+    if (changed == true && mounted) {
+      _fetchAlerts();
+    }
   }
 
   Future<void> _fetchAnnouncements() async {
@@ -93,7 +177,7 @@ class _AnnouncementsTabState extends State<AnnouncementsTab> {
         : _announcements;
 
     return RefreshIndicator(
-      onRefresh: _fetchAnnouncements,
+      onRefresh: _fetchAll,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
@@ -114,7 +198,7 @@ class _AnnouncementsTabState extends State<AnnouncementsTab> {
                     ),
                     SizedBox(height: 2),
                     Text(
-                      'Tin tức & thông báo từ Ban quản lý',
+                      'Tin tức & nhắc hạn thanh toán từ Ban quản lý',
                       style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                     ),
                   ],
@@ -122,26 +206,230 @@ class _AnnouncementsTabState extends State<AnnouncementsTab> {
               ),
               IconButton(
                 tooltip: 'Làm mới',
-                onPressed: _loading ? null : _fetchAnnouncements,
+                onPressed: (_loading || _loadingAlerts) ? null : _fetchAll,
                 icon: const Icon(Icons.refresh, color: Color(0xFF263852)),
               ),
             ],
           ),
           const SizedBox(height: 14),
-          _buildFilterBar(),
+          SegmentedTabBar(
+            labels: [
+              'Thông báo (${_announcements.length})',
+              'Nhắc hạn (${_alerts.length})',
+            ],
+            selectedIndex: _sectionIndex,
+            onChanged: (idx) => setState(() => _sectionIndex = idx),
+          ),
           const SizedBox(height: 14),
-          if (_loading)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 48),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (_error != null)
-            _buildErrorCard()
-          else if (visibleList.isEmpty)
-            _buildEmptyStateCard()
-          else
-            ...visibleList.map(_buildAnnouncementCard),
+          if (_sectionIndex == 1)
+            ..._buildAlertsSection()
+          else ...[
+            _buildFilterBar(),
+            const SizedBox(height: 14),
+            if (_loading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 48),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_error != null)
+              _buildErrorCard()
+            else if (visibleList.isEmpty)
+              _buildEmptyStateCard()
+            else
+              ...visibleList.map(_buildAnnouncementCard),
+          ],
         ],
+      ),
+    );
+  }
+
+  List<Widget> _buildAlertsSection() {
+    if (_loadingAlerts) {
+      return const [
+        Padding(
+          padding: EdgeInsets.symmetric(vertical: 48),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      ];
+    }
+    if (_alertsError != null) {
+      return [
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFEF2F2),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFDC2626)),
+          ),
+          child: Column(
+            children: [
+              Text(
+                _alertsError!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Color(0xFFB91C1C), fontSize: 13),
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton(
+                onPressed: _fetchAlerts,
+                child: const Text('Thử lại'),
+              ),
+            ],
+          ),
+        ),
+      ];
+    }
+    if (_alerts.isEmpty) {
+      return [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFCBD5E1)),
+          ),
+          child: Column(
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: const BoxDecoration(
+                  color: Color(0xFFE2E8F0),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.notifications_paused_outlined,
+                  size: 28,
+                  color: Color(0xFF64748B),
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Không có nhắc hạn thanh toán',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF1E293B),
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Các nhắc nhở hóa đơn đến hạn hoặc quá hạn sẽ hiển thị tại đây.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+              ),
+            ],
+          ),
+        ),
+      ];
+    }
+
+    return _alerts.map(_buildAlertCard).toList();
+  }
+
+  Widget _buildAlertCard(PaymentAlertItem alert) {
+    final unread = !alert.isRead;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      elevation: 0,
+      color: unread ? const Color(0xFFFFFBEB) : const Color(0xFFF8FAFC),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: unread ? const Color(0xFFFCD34D) : const Color(0xFFCBD5E1),
+        ),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => _openAlert(alert),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF3C7),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: const Text(
+                      'Nhắc hạn hóa đơn',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFFB45309),
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  if (unread)
+                    const Text(
+                      'Chưa đọc',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFFB45309),
+                      ),
+                    )
+                  else
+                    const Text(
+                      'Đã đọc',
+                      style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                alert.title,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: unread ? FontWeight.bold : FontWeight.w600,
+                  color: const Color(0xFF1E293B),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                alert.message,
+                style: const TextStyle(
+                  fontSize: 13,
+                  height: 1.4,
+                  color: Color(0xFF475569),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  const Icon(
+                    Icons.event_outlined,
+                    size: 14,
+                    color: Color(0xFF64748B),
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    'Hạn TT: ${formatDateString(alert.dueDate)} · '
+                    'Gửi: ${formatDateTime(alert.deliveredAt)}',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: Color(0xFF64748B),
+                    ),
+                  ),
+                  const Spacer(),
+                  const Icon(
+                    Icons.chevron_right,
+                    size: 18,
+                    color: Color(0xFF64748B),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
