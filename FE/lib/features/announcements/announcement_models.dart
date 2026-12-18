@@ -1,11 +1,10 @@
+import '../../core/date_formatters.dart';
+
 class AnnouncementPublisher {
   final String id;
   final String displayName;
 
-  const AnnouncementPublisher({
-    required this.id,
-    required this.displayName,
-  });
+  const AnnouncementPublisher({required this.id, required this.displayName});
 
   factory AnnouncementPublisher.fromJson(Map<String, dynamic> json) {
     return AnnouncementPublisher(
@@ -54,8 +53,9 @@ class AnnouncementItem {
       audience: (json['audience'] as String?) ?? 'ALL',
       createdAt: DateTime.parse(json['createdAt'] as String),
       publishedAt: _parseOptionalDate(json['publishedAt']),
-      publishedBy:
-          pubJson == null ? null : AnnouncementPublisher.fromJson(pubJson),
+      publishedBy: pubJson == null
+          ? null
+          : AnnouncementPublisher.fromJson(pubJson),
       expiresAt: _parseOptionalDate(json['expiresAt']),
       readAt: _parseOptionalDate(json['readAt']),
     );
@@ -67,9 +67,4 @@ class AnnouncementItem {
   }
 }
 
-String formatAnnouncementDateTime(DateTime dt) {
-  final local = dt.toLocal();
-  String two(int n) => n.toString().padLeft(2, '0');
-  return '${two(local.day)}/${two(local.month)}/${local.year} '
-      '${two(local.hour)}:${two(local.minute)}';
-}
+String formatAnnouncementDateTime(DateTime dt) => formatDateTime(dt);

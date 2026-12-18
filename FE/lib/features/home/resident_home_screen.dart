@@ -1,11 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import '../../core/api_client.dart';
+import '../../core/auth_session.dart';
 import '../announcements/announcement_models.dart';
 import '../announcements/announcements_tab.dart';
 import '../apartments/apartment_detail_screen.dart';
 import '../apartments/apartment_models.dart';
 import '../auth/login_screen.dart';
 import '../billing/billing_tab.dart';
+import '../billing/fee_and_meter_screen.dart';
+import '../facilities/facilities_screen.dart';
 import '../parking/parking_screen.dart';
 import '../requests/request_list_screen.dart';
 
@@ -19,16 +22,62 @@ class ResidentHomeScreen extends StatefulWidget {
 
 class _ResidentHomeScreenState extends State<ResidentHomeScreen> {
   int _tabIndex = 0;
+  final List<bool> _initializedTabs = <bool>[true, false, false, false];
   bool _loading = true;
   String? _loadError;
   List<ApartmentSummary> _apartments = const [];
   int _unreadAnnouncementCount = 0;
+
+  bool _loadingProfile = false;
+  Map<String, dynamic>? _meProfile;
 
   @override
   void initState() {
     super.initState();
     _fetchApartments();
     _fetchUnreadAnnouncementCount();
+    _fetchMeProfile();
+  }
+
+  void _selectTab(int index) {
+    if (_tabIndex == index && _initializedTabs[index]) return;
+    setState(() {
+      _tabIndex = index;
+      _initializedTabs[index] = true;
+    });
+    if (index == 3 && _meProfile == null && !_loadingProfile) {
+      _fetchMeProfile();
+    }
+  }
+
+  Future<void> _fetchMeProfile() async {
+    setState(() => _loadingProfile = true);
+    try {
+      final res = await widget.apiClient.get('/me');
+      final data = res['data'] as Map<String, dynamic>?;
+      if (data != null && mounted) {
+        setState(() => _meProfile = data);
+        final current = widget.apiClient.session.user;
+        final token = widget.apiClient.session.accessToken;
+        if (current != null && token != null) {
+          final updatedUser = AuthUser(
+            id: current.id,
+            username: (data['username'] as String?) ?? current.username,
+            displayName:
+                (data['displayName'] as String?) ?? current.displayName,
+            role: (data['role'] as String?) ?? current.role,
+          );
+          await widget.apiClient.session.save(
+            token: token,
+            refresh: widget.apiClient.session.refreshToken,
+            currentUser: updatedUser,
+          );
+        }
+      }
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _loadingProfile = false);
+    }
   }
 
   Future<void> _fetchUnreadAnnouncementCount() async {
@@ -42,9 +91,7 @@ class _ResidentHomeScreenState extends State<ResidentHomeScreen> {
       if (mounted) {
         setState(() => _unreadAnnouncementCount = unread);
       }
-    } catch (_) {
-      // Không chặn màn hình trang chủ nếu chưa tải được badge thông báo.
-    }
+    } catch (_) {}
   }
 
   Future<void> _fetchApartments() async {
@@ -71,6 +118,91 @@ class _ResidentHomeScreenState extends State<ResidentHomeScreen> {
       }
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _refreshHome() {
+    return Future.wait([
+      _fetchApartments(),
+      _fetchUnreadAnnouncementCount(),
+      _fetchMeProfile(),
+    ]);
+  }
+
+  Future<void> _openApartmentDetail(ApartmentSummary apt) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ApartmentDetailScreen(
+          apiClient: widget.apiClient,
+          apartmentId: apt.id,
+          apartmentTitle: apt.apartmentNumber,
+        ),
+      ),
+    );
+    if (mounted) _fetchApartments();
+  }
+
+  Future<void> _openResidents() async {
+    if (_apartments.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Bạn chưa được gán căn hộ nào để xem nhân khẩu.'),
+        ),
+      );
+      return;
+    }
+
+    if (_apartments.length == 1) {
+      await _openApartmentDetail(_apartments.first);
+      return;
+    }
+
+    final selected = await showModalBottomSheet<ApartmentSummary>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Chọn căn hộ để xem nhân khẩu',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF1E293B),
+                ),
+              ),
+              const SizedBox(height: 8),
+              ..._apartments.map(
+                (apt) => ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const CircleAvatar(
+                    backgroundColor: Color(0xFFE2E8F0),
+                    child: Icon(Icons.home_outlined, color: Color(0xFF263852)),
+                  ),
+                  title: Text(
+                    'Căn ${apt.apartmentNumber}',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text('Tầng ${apt.floorNumber} · ${apt.area} m²'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(ctx).pop(apt),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (selected != null && mounted) {
+      await _openApartmentDetail(selected);
     }
   }
 
@@ -116,24 +248,32 @@ class _ResidentHomeScreenState extends State<ResidentHomeScreen> {
     return Scaffold(
       backgroundColor: Colors.white,
       body: SafeArea(
-        child: _tabIndex == 0
-            ? _buildHomeTab(user?.displayName ?? user?.username ?? 'Cư dân')
-            : _tabIndex == 1
-            ? AnnouncementsTab(
-                apiClient: widget.apiClient,
-                onUnreadCountChanged: (count) {
-                  if (mounted && _unreadAnnouncementCount != count) {
-                    setState(() => _unreadAnnouncementCount = count);
-                  }
-                },
-              )
-            : _tabIndex == 2
-            ? BillingTab(apiClient: widget.apiClient)
-            : _buildProfileTab(user),
+        child: IndexedStack(
+          index: _tabIndex,
+          children: [
+            _buildHomeTab(user?.displayName ?? user?.username ?? 'Cư dân'),
+            _initializedTabs[1]
+                ? AnnouncementsTab(
+                    apiClient: widget.apiClient,
+                    onUnreadCountChanged: (count) {
+                      if (mounted && _unreadAnnouncementCount != count) {
+                        setState(() => _unreadAnnouncementCount = count);
+                      }
+                    },
+                  )
+                : const SizedBox.shrink(),
+            _initializedTabs[2]
+                ? BillingTab(apiClient: widget.apiClient)
+                : const SizedBox.shrink(),
+            _initializedTabs[3]
+                ? _buildProfileTab(user)
+                : const SizedBox.shrink(),
+          ],
+        ),
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tabIndex,
-        onDestinationSelected: (i) => setState(() => _tabIndex = i),
+        onDestinationSelected: _selectTab,
         destinations: [
           const NavigationDestination(
             icon: Icon(Icons.home_outlined),
@@ -170,7 +310,7 @@ class _ResidentHomeScreenState extends State<ResidentHomeScreen> {
 
   Widget _buildHomeTab(String displayName) {
     return RefreshIndicator(
-      onRefresh: _fetchApartments,
+      onRefresh: _refreshHome,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
         children: [
@@ -254,9 +394,10 @@ class _ResidentHomeScreenState extends State<ResidentHomeScreen> {
             mainAxisSpacing: 10,
             childAspectRatio: 2.3,
             children: [
-              const _UtilityTile(
+              _UtilityTile(
                 icon: Icons.people_outline,
                 label: 'Nhân khẩu',
+                onTap: _openResidents,
               ),
               _UtilityTile(
                 icon: Icons.directions_car_outlined,
@@ -273,9 +414,35 @@ class _ResidentHomeScreenState extends State<ResidentHomeScreen> {
                 },
               ),
               _UtilityTile(
+                icon: Icons.bolt_outlined,
+                label: 'Điện nước & Phí',
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => FeeAndMeterScreen(
+                        apiClient: widget.apiClient,
+                        apartments: _apartments,
+                      ),
+                    ),
+                  );
+                },
+              ),
+              _UtilityTile(
+                icon: Icons.elevator_outlined,
+                label: 'Thiết bị tòa nhà',
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          FacilitiesScreen(apiClient: widget.apiClient),
+                    ),
+                  );
+                },
+              ),
+              _UtilityTile(
                 icon: Icons.receipt_outlined,
                 label: 'Hóa đơn',
-                onTap: () => setState(() => _tabIndex = 2),
+                onTap: () => _selectTab(2),
               ),
               _UtilityTile(
                 icon: Icons.feedback_outlined,
@@ -321,18 +488,7 @@ class _ResidentHomeScreenState extends State<ResidentHomeScreen> {
           style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
         ),
         trailing: const Icon(Icons.chevron_right),
-        onTap: () async {
-          await Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => ApartmentDetailScreen(
-                apiClient: widget.apiClient,
-                apartmentId: apt.id,
-                apartmentTitle: apt.apartmentNumber,
-              ),
-            ),
-          );
-          if (mounted) _fetchApartments();
-        },
+        onTap: () => _openApartmentDetail(apt),
       ),
     );
   }
@@ -411,52 +567,89 @@ class _ResidentHomeScreenState extends State<ResidentHomeScreen> {
     );
   }
 
-  Widget _buildProfileTab(dynamic user) {
-    return ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        const Text(
-          'Tài khoản cá nhân',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 16),
-        Card(
-          elevation: 0,
-          color: const Color(0xFFF8FAFC),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: const BorderSide(color: Color(0xFFCBD5E1)),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  user?.displayName ?? 'Chủ nhà',
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
+  Widget _buildProfileTab(AuthUser? user) {
+    final resident = _meProfile?['resident'] as Map<String, dynamic>?;
+    final displayName =
+        (_meProfile?['displayName'] as String?) ??
+        user?.displayName ??
+        'Chủ nhà';
+    final username =
+        (_meProfile?['username'] as String?) ?? user?.username ?? '-';
+    final role = (_meProfile?['role'] as String?) ?? user?.role ?? 'HOMEOWNER';
+    final phone = resident?['phoneNumber'] as String?;
+    final citizenId = resident?['citizenId'] as String?;
+
+    return RefreshIndicator(
+      onRefresh: _fetchMeProfile,
+      child: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Tài khoản cá nhân',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
                 ),
-                const SizedBox(height: 4),
-                Text('Username: ${user?.username ?? '-'}'),
-                Text('Vai trò: ${user?.role ?? 'HOMEOWNER'}'),
-              ],
+              ),
+              if (_loadingProfile)
+                const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Card(
+            elevation: 0,
+            color: const Color(0xFFF8FAFC),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: const BorderSide(color: Color(0xFFCBD5E1)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    displayName,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text('Tên đăng nhập: $username'),
+                  const SizedBox(height: 4),
+                  Text('Vai trò: $role'),
+                  if (phone != null && phone.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text('Số điện thoại: $phone'),
+                  ],
+                  if (citizenId != null && citizenId.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text('CCCD: $citizenId'),
+                  ],
+                  const SizedBox(height: 4),
+                  Text('Số căn hộ sở hữu: ${_apartments.length}'),
+                ],
+              ),
             ),
           ),
-        ),
-        const SizedBox(height: 20),
-        FilledButton.icon(
-          onPressed: _confirmLogout,
-          icon: const Icon(Icons.logout),
-          label: const Text('Đăng xuất'),
-          style: FilledButton.styleFrom(
-            backgroundColor: const Color(0xFFDC2626),
-            minimumSize: const Size.fromHeight(48),
+          const SizedBox(height: 20),
+          FilledButton.icon(
+            onPressed: _confirmLogout,
+            icon: const Icon(Icons.logout),
+            label: const Text('Đăng xuất'),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              minimumSize: const Size.fromHeight(48),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -485,12 +678,16 @@ class _UtilityTile extends StatelessWidget {
             children: [
               Icon(icon, size: 18, color: const Color(0xFF263852)),
               const SizedBox(width: 8),
-              Text(
-                label,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                  color: Color(0xFF1E293B),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: Color(0xFF1E293B),
+                  ),
                 ),
               ),
             ],

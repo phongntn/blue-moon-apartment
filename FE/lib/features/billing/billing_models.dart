@@ -1,11 +1,11 @@
+import '../../core/date_formatters.dart';
+export '../../core/date_formatters.dart' show formatPeriodLabel;
+
 class InvoiceIssuer {
   final String id;
   final String displayName;
 
-  const InvoiceIssuer({
-    required this.id,
-    required this.displayName,
-  });
+  const InvoiceIssuer({required this.id, required this.displayName});
 
   factory InvoiceIssuer.fromJson(Map<String, dynamic> json) {
     return InvoiceIssuer(
@@ -51,8 +51,7 @@ class InvoiceSummary {
   });
 
   bool get canPay => status == 'ISSUED' && payableAmount > 0;
-  bool get isSettled =>
-      paymentStatus == 'PAID' || paymentStatus == 'OVERPAID';
+  bool get isSettled => paymentStatus == 'PAID' || paymentStatus == 'OVERPAID';
 
   factory InvoiceSummary.fromJson(Map<String, dynamic> json) {
     final issuerJson = json['issuedBy'] as Map<String, dynamic>?;
@@ -64,8 +63,7 @@ class InvoiceSummary {
       period: (json['period'] as String?) ?? '',
       status: (json['status'] as String?) ?? 'ISSUED',
       issuedAt: _parseOptionalDate(json['issuedAt']),
-      issuedBy:
-          issuerJson == null ? null : InvoiceIssuer.fromJson(issuerJson),
+      issuedBy: issuerJson == null ? null : InvoiceIssuer.fromJson(issuerJson),
       dueDate: (json['dueDate'] as String?) ?? '',
       totalAmount: parseWholeMoney(json['totalAmount']),
       paidAmount: parseWholeMoney(json['paidAmount']),
@@ -282,28 +280,9 @@ String formatDecimalDisplay(String raw) {
   return raw.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
 }
 
-String formatPeriodLabel(String period) {
-  final parts = period.split('-');
-  if (parts.length == 2) {
-    return 'Tháng ${parts[1]}/${parts[0]}';
-  }
-  return period;
-}
+String formatDateOnly(String dateOnly) => formatDateString(dateOnly);
 
-String formatDateOnly(String dateOnly) {
-  final parts = dateOnly.split('-');
-  if (parts.length == 3) {
-    return '${parts[2]}/${parts[1]}/${parts[0]}';
-  }
-  return dateOnly;
-}
-
-String formatBillingDateTime(DateTime dt) {
-  final local = dt.toLocal();
-  String two(int n) => n.toString().padLeft(2, '0');
-  return '${two(local.day)}/${two(local.month)}/${local.year} '
-      '${two(local.hour)}:${two(local.minute)}';
-}
+String formatBillingDateTime(DateTime dt) => formatDateTime(dt);
 
 String paymentMethodLabel(String method) {
   switch (method) {

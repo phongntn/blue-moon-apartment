@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../../core/api_client.dart';
+import '../../core/date_formatters.dart';
 import '../apartments/apartment_models.dart';
 import 'parking_service.dart';
 
@@ -47,19 +48,6 @@ class _CreateParkingRegistrationScreenState
     _brandController.dispose();
     _colorController.dispose();
     super.dispose();
-  }
-
-  String _formatIsoDate(DateTime d) {
-    final y = d.year.toString().padLeft(4, '0');
-    final m = d.month.toString().padLeft(2, '0');
-    final day = d.day.toString().padLeft(2, '0');
-    return '$y-$m-$day';
-  }
-
-  String _formatDisplayDate(DateTime d) {
-    final day = d.day.toString().padLeft(2, '0');
-    final m = d.month.toString().padLeft(2, '0');
-    return '$day/$m/${d.year}';
   }
 
   Future<void> _pickStartDate() async {
@@ -196,6 +184,7 @@ class _CreateParkingRegistrationScreenState
                       ],
                       DropdownButtonFormField<String>(
                         initialValue: _selectedApartmentId,
+                        isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Căn hộ đăng ký *',
                           border: OutlineInputBorder(),
@@ -262,7 +251,7 @@ class _CreateParkingRegistrationScreenState
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text(
-                                _formatDisplayDate(_startDate),
+                                formatDate(_startDate),
                                 style: const TextStyle(fontSize: 15),
                               ),
                               const Text(

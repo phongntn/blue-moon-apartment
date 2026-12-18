@@ -29,6 +29,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
   String? _selectedCategoryId;
 
   bool _isLoadingCategories = true;
+  String? _categoriesLoadError;
   bool _isSubmitting = false;
   String? _errorMessage;
 
@@ -52,7 +53,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
   Future<void> _loadCategories() async {
     setState(() {
       _isLoadingCategories = true;
-      _errorMessage = null;
+      _categoriesLoadError = null;
     });
     try {
       final list = await _requestService.getCategories();
@@ -60,20 +61,25 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
       setState(() {
         _categories = list;
         if (list.isNotEmpty) {
-          _selectedCategoryId = list.first.id;
+          final stillValid = list.any((c) => c.id == _selectedCategoryId);
+          if (!stillValid) {
+            _selectedCategoryId = list.first.id;
+          }
+        } else {
+          _selectedCategoryId = null;
         }
         _isLoadingCategories = false;
       });
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = e.message;
+        _categoriesLoadError = e.message;
         _isLoadingCategories = false;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = 'Không thể tải danh mục phản ánh.';
+        _categoriesLoadError = 'Không thể tải danh mục phản ánh.';
         _isLoadingCategories = false;
       });
     }
@@ -157,6 +163,37 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
               )
             : _isLoadingCategories
             ? const Center(child: CircularProgressIndicator())
+            : _categoriesLoadError != null
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.cloud_off_rounded,
+                        size: 44,
+                        color: Color(0xFFDC2626),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        _categoriesLoadError!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Color(0xFF1E293B),
+                          fontSize: 14,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      OutlinedButton.icon(
+                        onPressed: _loadCategories,
+                        icon: const Icon(Icons.refresh, size: 18),
+                        label: const Text('Thử lại'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
             : SingleChildScrollView(
                 padding: const EdgeInsets.all(20),
                 child: Form(
@@ -222,7 +259,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
                       ),
                       const SizedBox(height: 16),
                       DropdownButtonFormField<String>(
-                        initialValue: _selectedApartmentId,
+                        initialValue: _selectedCategoryId,
                         isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Danh mục phản ánh *',
@@ -292,7 +329,9 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
                           style: FilledButton.styleFrom(
                             backgroundColor: const Color(0xFF263852),
                           ),
-                          onPressed: _isSubmitting ? null : _submit,
+                          onPressed: (_isSubmitting || _categories.isEmpty)
+                              ? null
+                              : _submit,
                           icon: _isSubmitting
                               ? const SizedBox(
                                   width: 18,

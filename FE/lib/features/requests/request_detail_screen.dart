@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../../core/api_client.dart';
+import '../../core/date_formatters.dart';
+import 'request_badges.dart';
 import 'request_models.dart';
 import 'request_service.dart';
 
@@ -139,33 +141,6 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
     }
   }
 
-  String _formatDateTime(DateTime dt) {
-    final local = dt.toLocal();
-    final d = local.day.toString().padLeft(2, '0');
-    final m = local.month.toString().padLeft(2, '0');
-    final y = local.year;
-    final hh = local.hour.toString().padLeft(2, '0');
-    final mm = local.minute.toString().padLeft(2, '0');
-    return '$d/$m/$y $hh:$mm';
-  }
-
-  String _statusText(String? status) {
-    switch (status) {
-      case 'NEW':
-        return 'Mới gửi';
-      case 'IN_PROGRESS':
-        return 'Đang xử lý';
-      case 'RESOLVED':
-        return 'Đã giải quyết';
-      case 'REJECTED':
-        return 'Từ chối';
-      case 'CANCELLED':
-        return 'Đã hủy';
-      default:
-        return status ?? '';
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final req = _detail;
@@ -254,8 +229,6 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
   }
 
   Widget _buildHeaderCard(ServiceRequest req) {
-    final badge = _statusBadgeStyle(req.status);
-
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -268,23 +241,12 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
         children: [
           Row(
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: badge.$2,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  req.statusLabel,
-                  style: TextStyle(
-                    color: badge.$1,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+              RequestStatusBadge(
+                status: req.status,
+                label: req.statusLabel,
+                horizontalPadding: 10,
+                verticalPadding: 4,
+                fontSize: 12,
               ),
               const Spacer(),
               Text(
@@ -315,7 +277,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
           const SizedBox(height: 6),
           _infoRow('Người gửi', req.submittedBy.displayName),
           const SizedBox(height: 6),
-          _infoRow('Thời gian gửi', _formatDateTime(req.submittedAt)),
+          _infoRow('Thời gian gửi', formatDateTime(req.submittedAt)),
         ],
       ),
     );
@@ -428,7 +390,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
       icon = Icons.chat_bubble_outline_rounded;
       iconColor = const Color(0xFF1D4ED8);
     } else {
-      actionTitle = 'Cập nhật trạng thái: ${_statusText(item.newStatus)}';
+      actionTitle = 'Cập nhật trạng thái: ${requestStatusText(item.newStatus)}';
       icon = Icons.sync_alt_rounded;
       iconColor = const Color(0xFFB45309);
     }
@@ -462,7 +424,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${item.recordedBy.displayName} · ${_formatDateTime(item.recordedAt)}',
+                  '${item.recordedBy.displayName} · ${formatDateTime(item.recordedAt)}',
                   style: const TextStyle(
                     fontSize: 12,
                     color: Color(0xFF64748B),
@@ -494,21 +456,5 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
         ],
       ),
     );
-  }
-
-  (Color, Color) _statusBadgeStyle(String status) {
-    switch (status) {
-      case 'NEW':
-        return (const Color(0xFF1D4ED8), const Color(0xFFDBEAFE));
-      case 'IN_PROGRESS':
-        return (const Color(0xFFB45309), const Color(0xFFFEF3C7));
-      case 'RESOLVED':
-        return (const Color(0xFF15803D), const Color(0xFFDCFCE7));
-      case 'REJECTED':
-        return (const Color(0xFFB91C1C), const Color(0xFFFEE2E2));
-      case 'CANCELLED':
-      default:
-        return (const Color(0xFF475569), const Color(0xFFF1F5F9));
-    }
   }
 }

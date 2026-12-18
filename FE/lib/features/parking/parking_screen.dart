@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../../core/api_client.dart';
+import '../../core/date_formatters.dart';
+import '../../core/widgets/segmented_tab_bar.dart';
 import '../apartments/apartment_models.dart';
 import 'create_parking_registration_screen.dart';
 import 'parking_models.dart';
@@ -82,13 +84,6 @@ class _ParkingScreenState extends State<ParkingScreen> {
     }
   }
 
-  String _formatDate(DateTime dt) {
-    final local = dt.toLocal();
-    final d = local.day.toString().padLeft(2, '0');
-    final m = local.month.toString().padLeft(2, '0');
-    return '$d/$m/${local.year}';
-  }
-
   (Color, Color) _regBadgeStyle(String status) {
     switch (status) {
       case 'PENDING':
@@ -125,31 +120,13 @@ class _ParkingScreenState extends State<ParkingScreen> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-            child: Container(
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: const Color(0xFFE2E8F0),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _SegmentButton(
-                      label: 'Đăng ký & Vé tháng (${_registrations.length})',
-                      active: _subTab == 0,
-                      onTap: () => setState(() => _subTab = 0),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: _SegmentButton(
-                      label: 'Chỗ trống bãi đỗ (${_areas.length})',
-                      active: _subTab == 1,
-                      onTap: () => setState(() => _subTab = 1),
-                    ),
-                  ),
-                ],
-              ),
+            child: SegmentedTabBar(
+              labels: [
+                'Đăng ký & Vé tháng (${_registrations.length})',
+                'Chỗ trống bãi đỗ (${_areas.length})',
+              ],
+              selectedIndex: _subTab,
+              onChanged: (index) => setState(() => _subTab = index),
             ),
           ),
           const Divider(height: 1, color: Color(0xFFCBD5E1)),
@@ -249,24 +226,33 @@ class _ParkingScreenState extends State<ParkingScreen> {
                     size: 20,
                   ),
                   const SizedBox(width: 8),
-                  Text(
-                    v.licensePlate,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF1E293B),
+                  Expanded(
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: v.licensePlate,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF1E293B),
+                            ),
+                          ),
+                          TextSpan(
+                            text: ' · Căn ${reg.apartmentNumber}',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF263852),
+                            ),
+                          ),
+                        ],
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Text(
-                    '· Căn ${reg.apartmentNumber}',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF263852),
-                    ),
-                  ),
-                  const Spacer(),
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,
@@ -296,7 +282,7 @@ class _ParkingScreenState extends State<ParkingScreen> {
               ),
               const SizedBox(height: 4),
               Text(
-                'Bắt đầu dự kiến: ${reg.requestedStartDate} · Gửi ngày ${_formatDate(reg.submittedAt)}',
+                'Bắt đầu dự kiến: ${formatDateString(reg.requestedStartDate)} · Gửi ngày ${formatDate(reg.submittedAt)}',
                 style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
               ),
               if (reg.reviewNote != null &&
@@ -345,13 +331,14 @@ class _ParkingScreenState extends State<ParkingScreen> {
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
-                            '${pass.passNumber} (${pass.validFrom} → ${pass.validUntil})',
+                            '${pass.passNumber} (${formatDateString(pass.validFrom)} → ${formatDateString(pass.validUntil)})',
                             style: const TextStyle(
                               fontSize: 12,
                               color: Color(0xFF1E293B),
                             ),
                           ),
                         ),
+                        const SizedBox(width: 6),
                         Text(
                           pass.statusLabel,
                           style: TextStyle(
@@ -434,6 +421,8 @@ class _ParkingScreenState extends State<ParkingScreen> {
                   Expanded(
                     child: Text(
                       area.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
@@ -441,6 +430,7 @@ class _ParkingScreenState extends State<ParkingScreen> {
                       ),
                     ),
                   ),
+                  const SizedBox(width: 8),
                   Text(
                     area.statusLabel,
                     style: TextStyle(
@@ -472,23 +462,32 @@ class _ParkingScreenState extends State<ParkingScreen> {
               ),
               const SizedBox(height: 8),
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    'Đang đỗ: ${area.occupied}/${area.capacity} chỗ',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF475569),
+                  Expanded(
+                    child: Text(
+                      'Đang đỗ: ${area.occupied}/${area.capacity} chỗ',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF475569),
+                      ),
                     ),
                   ),
-                  Text(
-                    'Còn trống: ${area.available} chỗ',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      color: area.available > 0
-                          ? const Color(0xFF15803D)
-                          : const Color(0xFFDC2626),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      'Còn trống: ${area.available} chỗ',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                        color: area.available > 0
+                            ? const Color(0xFF15803D)
+                            : const Color(0xFFDC2626),
+                      ),
                     ),
                   ),
                 ],
@@ -497,43 +496,6 @@ class _ParkingScreenState extends State<ParkingScreen> {
           ),
         );
       },
-    );
-  }
-}
-
-class _SegmentButton extends StatelessWidget {
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
-
-  const _SegmentButton({
-    required this.label,
-    required this.active,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
-        decoration: BoxDecoration(
-          color: active ? Colors.white : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Text(
-          label,
-          textAlign: TextAlign.center,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-            color: active ? const Color(0xFF1E293B) : const Color(0xFF64748B),
-          ),
-        ),
-      ),
     );
   }
 }

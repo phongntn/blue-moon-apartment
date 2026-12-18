@@ -50,6 +50,7 @@ class ParkingService {
             : trimmedColor,
       },
     );
+
     final data = res['data'] as Map<String, dynamic>?;
     if (data == null) {
       throw ApiException(
