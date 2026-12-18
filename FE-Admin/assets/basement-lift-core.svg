@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="332 180 139 53" width="139" height="53">
+  <g id="cau-thang-tay">
+    <rect x="333" y="181" width="28" height="51" fill="#EEEEEE" />
+    <path d="M333 219V181H361V232H333V226" fill="none" stroke="#717171" stroke-width="1.55" stroke-linejoin="round" />
+    <rect x="336.5" y="186" width="21" height="41" fill="none" stroke="#8F8F8F" stroke-width="0.65" />
+    <path d="M336.5 194h21M336.5 197h21M336.5 200h21M336.5 203h21M336.5 206h21M336.5 209h21M336.5 212h21M336.5 215h21M336.5 218h21M347 194V218" fill="none" stroke="#8F8F8F" stroke-width="0.65" />
+    <path d="M342 215V198m-2 2 2-2 2 2M352 198v17m-2-2 2 2 2-2" fill="none" stroke="#717171" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+  <g id="cum-thang-may-tay">
+    <rect x="361" y="181" width="28" height="51" fill="#EEEEEE" />
+    <path d="M389 186V181H361V232H389V227M389 194v9m0 8v8M361 198h28m-28 17h28" fill="none" stroke="#717171" stroke-width="1.55" stroke-linejoin="round" />
+    <g id="cabin-tay-1">
+      <rect x="368" y="184" width="17" height="11" rx="0.75" fill="#DFDFDF" stroke="#717171" stroke-width="0.8" />
+      <path d="M370 186l13 7m0-7-13 7M385 187h4m-4 5h4" fill="none" stroke="#8F8F8F" stroke-width="0.65" />
+    </g>
+    <g id="cabin-tay-2">
+      <rect x="368" y="201" width="17" height="11" rx="0.75" fill="#DFDFDF" stroke="#717171" stroke-width="0.8" />
+      <path d="M370 203l13 7m0-7-13 7M385 204h4m-4 5h4" fill="none" stroke="#8F8F8F" stroke-width="0.65" />
+    </g>
+    <g id="cabin-tay-3">
+      <rect x="368" y="218" width="17" height="11" rx="0.75" fill="#DFDFDF" stroke="#717171" stroke-width="0.8" />
+      <path d="M370 220l13 7m0-7-13 7M385 221h4m-4 5h4" fill="none" stroke="#8F8F8F" stroke-width="0.65" />
+    </g>
+  </g>
+  <g id="cum-thang-may-dong" transform="translate(803 0) scale(-1 1)">
+    <rect x="361" y="181" width="28" height="51" fill="#EEEEEE" />
+    <path d="M389 186V181H361V232H389V227M389 194v9m0 8v8M361 198h28m-28 17h28" fill="none" stroke="#717171" stroke-width="1.55" stroke-linejoin="round" />
+    <g id="cabin-dong-1">
+      <rect x="368" y="184" width="17" height="11" rx="0.75" fill="#DFDFDF" stroke="#717171" stroke-width="0.8" />
+      <path d="M370 186l13 7m0-7-13 7M385 187h4m-4 5h4" fill="none" stroke="#8F8F8F" stroke-width="0.65" />
+    </g>
+    <g id="cabin-dong-2">
+      <rect x="368" y="201" width="17" height="11" rx="0.75" fill="#DFDFDF" stroke="#717171" stroke-width="0.8" />
+      <path d="M370 203l13 7m0-7-13 7M385 204h4m-4 5h4" fill="none" stroke="#8F8F8F" stroke-width="0.65" />
+    </g>
+    <g id="cabin-dong-3">
+      <rect x="368" y="218" width="17" height="11" rx="0.75" fill="#DFDFDF" stroke="#717171" stroke-width="0.8" />
+      <path d="M370 220l13 7m0-7-13 7M385 221h4m-4 5h4" fill="none" stroke="#8F8F8F" stroke-width="0.65" />
+    </g>
+  </g>
+  <g id="cau-thang-dong" transform="translate(803 413) rotate(180)">
+    <rect x="333" y="181" width="28" height="51" fill="#EEEEEE" />
+    <path d="M333 219V181H361V232H333V226" fill="none" stroke="#717171" stroke-width="1.55" stroke-linejoin="round" />
+    <rect x="336.5" y="186" width="21" height="41" fill="none" stroke="#8F8F8F" stroke-width="0.65" />
+    <path d="M336.5 194h21M336.5 197h21M336.5 200h21M336.5 203h21M336.5 206h21M336.5 209h21M336.5 212h21M336.5 215h21M336.5 218h21M347 194V218" fill="none" stroke="#8F8F8F" stroke-width="0.65" />
+    <path d="M342 215V198m-2 2 2-2 2 2M352 198v17m-2-2 2 2 2-2" fill="none" stroke="#717171" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+</svg>

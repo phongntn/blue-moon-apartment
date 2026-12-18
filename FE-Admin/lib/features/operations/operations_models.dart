@@ -401,6 +401,51 @@ class ParkingArea {
   }
 }
 
+enum MapParkingStatus {
+  unrecorded('Chưa ghi nhận xe'),
+  occupied('Có xe'),
+  outOfService('Tạm ngừng');
+
+  const MapParkingStatus(this.label);
+
+  final String label;
+}
+
+class MapParkingSpace {
+  final String code;
+  final MapParkingStatus status;
+  final String? licensePlate;
+
+  MapParkingSpace.fromJson(Map<String, dynamic> json)
+    : code = json['code'] as String,
+      status = switch (json['status']) {
+        'OCCUPIED' => MapParkingStatus.occupied,
+        'UNRECORDED' => MapParkingStatus.unrecorded,
+        _ => MapParkingStatus.outOfService,
+      },
+      licensePlate = json['licensePlate'] as String?;
+}
+
+class MapBasement {
+  final String floor;
+  final int capacity;
+  final String status;
+  final int occupied;
+  final int unassigned;
+  final List<MapParkingSpace> spaces;
+
+  MapBasement.fromJson(Map<String, dynamic> json)
+    : floor = json['floor'] as String,
+      capacity = json['capacity'] as int,
+      status = json['status'] as String,
+      occupied = json['occupied'] as int,
+      unassigned = json['unassigned'] as int,
+      spaces = (json['spaces'] as List)
+          .cast<Map<String, dynamic>>()
+          .map(MapParkingSpace.fromJson)
+          .toList();
+}
+
 class ParkingSession {
   final String id;
   final String licensePlate;

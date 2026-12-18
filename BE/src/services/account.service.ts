@@ -2,7 +2,7 @@ import bcrypt from "bcryptjs";
 import { Prisma } from "../generated/prisma/client.ts";
 import {
     createHomeownerAccount,
-    lockHomeownerAccount,
+    setHomeownerStatus,
     findAccounts,
 } from "../repositories/account.repository.ts";
 import { asObject, parseId, readText } from "../utils/inputs.ts";
@@ -73,7 +73,7 @@ export async function createAccount(user: UserProfile, body: unknown) {
     }
 }
 
-export async function lockAccount(
+export async function updateAccountStatus(
     user: UserProfile,
     rawId: unknown,
     body: unknown,
@@ -85,15 +85,15 @@ export async function lockAccount(
     if (
         accountId === null ||
         !input ||
-        input.status !== "LOCKED" ||
+        (input.status !== "LOCKED" && input.status !== "ACTIVE") ||
         Object.keys(input).length !== 1
     ) {
         return { kind: "invalid-input" } as const;
     }
 
-    const account = await lockHomeownerAccount(accountId);
+    const account = await setHomeownerStatus(accountId, input.status);
     if (!account) return { kind: "not-found" } as const;
-    if (account.status !== "LOCKED")
+    if (account.status !== input.status)
         return { kind: "status-conflict" } as const;
 
     return { kind: "ok", data: toAccountData(account) } as const;

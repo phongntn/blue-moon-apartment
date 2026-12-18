@@ -41,7 +41,7 @@ List<ApartmentSummary> _sampleApartments() => [
 Map<String, dynamic> _parkingRegistrationJson({
   required String id,
   required String licensePlate,
-  String vehicleType = 'MOTORBIKE',
+  String vehicleType = 'CAR',
   String status = 'PENDING',
   String? brand,
   String? color,
@@ -119,13 +119,13 @@ void main() {
               'data': [
                 {
                   'id': '1',
-                  'code': 'B1-MOTO',
-                  'name': 'Hầm B1 - Xe máy',
+                  'code': 'B1-CAR',
+                  'name': 'Hầm B1 - ô tô',
                   'floor': 'B1',
-                  'vehicleType': 'MOTORBIKE',
+                  'vehicleType': 'CAR',
                   'status': 'ACTIVE',
-                  'capacity': 200,
-                  'occupied': 145,
+                  'capacity': 128,
+                  'occupied': 73,
                   'available': 55,
                 },
               ],
@@ -182,8 +182,8 @@ void main() {
 
       await tester.tap(find.text('Chỗ trống bãi đỗ (1)'));
       await tester.pumpAndSettle();
-      expect(find.text('B1-MOTO'), findsOneWidget);
-      expect(find.text('Hầm B1 - Xe máy'), findsOneWidget);
+      expect(find.text('B1-CAR'), findsOneWidget);
+      expect(find.text('Hầm B1 - ô tô'), findsOneWidget);
       expect(find.text('Còn trống: 55 chỗ'), findsOneWidget);
 
       await tester.tap(find.text('Đăng ký & Vé tháng (1)'));
@@ -191,6 +191,7 @@ void main() {
 
       await tester.tap(find.text('Đăng ký vé tháng'));
       await tester.pumpAndSettle();
+      expect(find.text('Đăng ký gửi ô tô theo tháng'), findsOneWidget);
 
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Biển số xe *'),
@@ -198,7 +199,7 @@ void main() {
       );
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Hãng xe / Dòng xe (tùy chọn)'),
-        'Honda SH',
+        'Toyota Vios',
       );
 
       await tester.ensureVisible(
@@ -211,9 +212,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(submittedPayload?['licensePlate'], '30A-888.99');
-      expect(submittedPayload?['vehicleType'], 'MOTORBIKE');
-      expect(find.textContaining('30A88899'), findsOneWidget);
+      expect(submittedPayload?['licensePlate'], '30a-888.99');
+      expect(submittedPayload?['vehicleType'], 'CAR');
+      expect(find.text('30A88899'), findsOneWidget);
       expect(find.text('Chờ duyệt'), findsOneWidget);
     },
   );

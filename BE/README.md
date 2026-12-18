@@ -19,6 +19,61 @@ curl -fsS http://127.0.0.1:3000/health
 
 Phản hồi mong đợi là `{"status":"ok","database":"connected"}`. API nghiệp vụ dùng base URL `http://127.0.0.1:3000/api/v1`. PostgreSQL local nghe tại `127.0.0.1:55432`.
 
+## Demo desktop và Android qua LAN
+
+Dùng dữ liệu mẫu và mạng demo riêng. Chọn IPv4 LAN của laptop chạy Docker, ví dụ `192.168.1.20`. Chế độ LAN dùng project Compose `blue-moon-demo` với volume riêng, công bố cổng API trên loopback và IPv4 đã chọn. PostgreSQL chỉ có địa chỉ `db:5432` trong mạng Compose. Nếu firewall chặn kết nối đến, cho phép TCP cổng API từ mạng demo. Các lệnh sau chạy từ `BE/` và dùng Compose hỗ trợ `!reset` và `!override`.
+
+**PowerShell**
+
+```powershell
+Get-NetIPConfiguration
+$env:BLUE_MOON_LAN_IP = '192.168.1.20' # Thay bằng IPv4 của laptop demo
+$env:BLUE_MOON_API_PORT = '3000'
+$compose = @('-p', 'blue-moon-demo', '-f', 'database/local-db/compose.yaml', '-f', 'database/local-db/compose.lan.yaml', '--profile', 'app')
+docker compose @compose up --build -d --wait
+Invoke-RestMethod "http://127.0.0.1:$env:BLUE_MOON_API_PORT/health"
+Invoke-RestMethod "http://${env:BLUE_MOON_LAN_IP}:$env:BLUE_MOON_API_PORT/health"
+```
+
+**Bash**
+
+```bash
+ip -br -4 addr # Linux. Trên macOS dùng ifconfig.
+export BLUE_MOON_LAN_IP=192.168.1.20 # Thay bằng IPv4 của laptop demo
+export BLUE_MOON_API_PORT=3000
+compose=(-p blue-moon-demo -f database/local-db/compose.yaml -f database/local-db/compose.lan.yaml --profile app)
+docker compose "${compose[@]}" up --build -d --wait
+curl -fsS "http://127.0.0.1:$BLUE_MOON_API_PORT/health"
+curl -fsS "http://$BLUE_MOON_LAN_IP:$BLUE_MOON_API_PORT/health"
+```
+
+Từ máy thứ hai cùng mạng, chạy `Invoke-RestMethod http://192.168.1.20:3000/health` hoặc `curl -fsS http://192.168.1.20:3000/health` với IP và cổng thực tế. Trên Android có thể mở URL đó bằng trình duyệt để kiểm tra kết nối trước khi chạy app. Cả hai lần gọi phải trả `database: connected`. Nếu laptop gọi được còn máy thứ hai không gọi được, kiểm tra firewall và tính năng client isolation của Wi-Fi.
+
+Đặt `API_BASE_URL` qua `--dart-define=API_BASE_URL=...` khi chạy hoặc build Flutter từ `FE-Admin/` và `FE/` tương ứng. Desktop cùng laptop dùng `http://127.0.0.1:3000/api/v1`. Desktop từ xa và Android thật dùng `http://192.168.1.20:3000/api/v1` với IP và cổng đã chọn. Android Studio Emulator trên laptop dùng `http://10.0.2.2:3000/api/v1`. Kiểm tra quyền `INTERNET` và quyền HTTP cleartext của bản APK demo thực tế.
+
+```text
+flutter run -d windows --dart-define=API_BASE_URL=http://127.0.0.1:3000/api/v1
+flutter build apk --dart-define=API_BASE_URL=http://192.168.1.20:3000/api/v1
+```
+
+**Kịch bản nghiệm thu D-06**
+
+1. Đăng nhập desktop bằng `admin`. Chọn căn A101 của `hung` và một kỳ chưa phát hành, từ `2026-01` đến tháng hiện tại. Nhập chỉ số điện/nước, xem trước rồi phát hành hóa đơn.
+2. Đăng nhập Android bằng `hung`, tải lại danh sách và so số hóa đơn, tổng tiền với desktop. Gửi yêu cầu thanh toán một phần, ví dụ 10.000 đồng bằng tiền mặt. Khi yêu cầu còn `PENDING`, số đã thu vẫn bằng 0.
+3. Trên desktop, tải lại danh sách thanh toán, chọn đúng yêu cầu, nhập mã chứng từ và xác nhận. Tải lại trên Android để thấy số đã thu tăng 10.000 đồng và công nợ giảm tương ứng. Ghi lại commit, bản desktop, APK, thiết bị và mạng đã dùng.
+
+Đã kiểm tra trên Linux với hai phiên HTTP qua loopback và IPv4 LAN dùng chung stack Compose. `/health` trả 200 cả trên laptop và từ một container client riêng. Docker chỉ công bố cổng API. Luồng API chạy hết từ phát hành đến xác nhận khoản thanh toán 10.000 đồng. Lượt này dùng image BE có sẵn với mã P2 gắn vào container vì Docker Hub trả `429` khi build mới. Flutter desktop, PowerShell/Windows, máy thứ hai và Android thật cần nghiệm thu tại chỗ.
+
+Dừng demo bằng `docker compose @compose down` trong PowerShell hoặc `docker compose "${compose[@]}" down` trong Bash. Volume demo được giữ lại. Nếu stack local đang chiếm cổng `3000`, chọn một `BLUE_MOON_API_PORT` khác và dùng cổng đó xuyên suốt.
+
+## Phí vé tháng và bản đồ ô đỗ
+
+Migration `014` đăng ký loại phí `PARKING_MONTHLY`. Admin dùng `GET /api/v1/fee-types` để lấy ID và `POST /api/v1/fee-types/{feeTypeId}/rates` để cấu hình đơn giá có hiệu lực từ ngày 1 của kỳ. Seed thường chưa có đơn giá vé tháng. Fixture hồi quy dùng 120.000 đồng/vé/tháng từ `2026-07-01` và 160.000 đồng từ `2026-09-01`. Đây là dữ liệu mẫu.
+
+Với biểu giá đã cấu hình, mỗi vé `ACTIVE` bắt đầu trong kỳ theo giờ Việt Nam và chưa được lập phí tạo một dòng hóa đơn. Cách tính tạm thời dùng một đơn vị theo biểu giá ngày 1 cho mỗi vé, kể cả đơn yêu cầu bắt đầu giữa tháng. Thiếu biểu giá báo `RATE_MISSING` và chặn phát hành. Vé cấp sau hóa đơn giữ `invoice_item_id = NULL` để đối soát. Bản xem trước của kỳ đã có hóa đơn dùng các dòng đã lưu. Hiệu lực vé được xác định riêng theo luồng gửi xe. Nhóm cần duyệt đơn giá, có phân theo loại xe hay không, cách tính giữa tháng và quy trình đối soát vé cấp muộn trước khi dùng để thu phí thật.
+
+FE-Admin dùng `GET /api/v1/parking-areas/{areaId}/spaces` để đọc sơ đồ theo khu. `operationalStatus` thể hiện ô có hoạt động và `occupancyStatus` thể hiện xe được ghi nhận tại ô. Lấy sức chứa còn lại từ `GET /api/v1/parking-areas`, vì mọi lượt chưa ra đều chiếm sức chứa, kể cả lượt chưa gán ô.
+
 ## Gọi API đầu tiên
 
 Trong Postman, gửi `POST http://127.0.0.1:3000/api/v1/auth/login`. Chọn **Body → raw → JSON** và nhập tài khoản mẫu.
@@ -170,6 +225,8 @@ Sau khi cài dependency và tạo Prisma Client như trên, chạy cả khối l
 ```
 
 Các ca API gửi request HTTP đến Express trên cổng loopback tự chọn. Các nhóm phiên, tra cứu tài khoản, gán/chuyển chủ, hóa đơn và quyền thanh toán/phản ánh dùng fixture riêng. Ca DB 04 chạy SQL trực tiếp với PostgreSQL và rollback dữ liệu kiểm thử. Nếu chạy các lệnh npm riêng với PostgreSQL thử đã có, đặt `TEST_DATABASE_URL` trong cùng terminal. `DATABASE_URL` dùng cho Prisma generate và backend. `TEST_DATABASE_URL` phải trỏ tới database PostgreSQL local tên `blue_moon_test` hoặc `blue_moon_test_*`. Chỉ chạy `test:db:init` khi database còn trống. `npm test` có thể chạy lại trên database thử đã khởi tạo. Để chạy riêng BE17, dùng `node --test test/accounts.test.mjs`. Để chạy riêng DB 04, dùng `node --test test/db-04.test.mjs`.
+
+Để kiểm tra riêng [quyền gửi xe sau chuyển chủ và kỳ vé tháng](docs/verification.md#hồi-quy-gửi-xe), chạy `node --test test/parking.test.mjs test/transfer-access.test.mjs` khi `TEST_DATABASE_URL` đã trỏ đến DB thử được khởi tạo. Kết nối Prisma dùng UTC. Nếu DB cũ từng dùng phiên khác UTC, xem [cách đối soát mốc vé](docs/database.md#gửi-xe) trước khi triển khai.
 
 [Backend CI](../.github/workflows/ci.yml) kiểm tra install, generate, typecheck, hồi quy trên PostgreSQL mới và Docker build trên Ubuntu. Job Windows chạy install, generate và typecheck với cùng phiên bản Node.js. Để chạy hồi quy trên máy Windows, dùng khối PowerShell ở trên với Docker Desktop.
 

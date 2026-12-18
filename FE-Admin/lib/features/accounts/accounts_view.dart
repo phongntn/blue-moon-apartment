@@ -59,6 +59,22 @@ class _AccountsViewState extends State<AccountsView> {
 
   final List<HomeownerAccountRecord> _sessionAccounts = [];
 
+  final _searchQueryCtrl = TextEditingController();
+  String? _filterRole = 'HOMEOWNER';
+  String? _filterStatus;
+  bool _searchingDirectory = false;
+  String? _directoryError;
+  List<HomeownerAccountRecord> _directoryAccounts = const [];
+  int _directoryTotal = 0;
+  int _page = 1;
+  static const int _pageSize = 20;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchDirectory(silent: true);
+  }
+
   @override
   void dispose() {
     _usernameCtrl.dispose();
@@ -67,7 +83,51 @@ class _AccountsViewState extends State<AccountsView> {
     _phoneCtrl.dispose();
     _passwordCtrl.dispose();
     _lockIdCtrl.dispose();
+    _searchQueryCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _fetchDirectory({bool silent = false, int? targetPage}) async {
+    final nextPage = targetPage ?? _page;
+    setState(() {
+      _searchingDirectory = true;
+      if (!silent) _directoryError = null;
+    });
+
+    final params = <String, String>{
+      'page': '$nextPage',
+      'pageSize': '$_pageSize',
+    };
+    if (_filterRole != null) params['role'] = _filterRole!;
+    if (_filterStatus != null) params['status'] = _filterStatus!;
+    final q = _searchQueryCtrl.text.trim();
+    if (q.isNotEmpty) params['q'] = q;
+    final query = Uri(queryParameters: params).query;
+
+    try {
+      final res = await widget.apiClient.get('/accounts?$query');
+      final raw = (res['data'] as List<dynamic>?) ?? const [];
+      final meta = res['meta'] as Map<String, dynamic>?;
+      if (!mounted) return;
+      setState(() {
+        _page = (meta?['page'] as num?)?.toInt() ?? nextPage;
+        _directoryAccounts = raw
+            .map(
+              (e) =>
+                  HomeownerAccountRecord.fromJson(e as Map<String, dynamic>),
+            )
+            .toList();
+        _directoryTotal = (meta?['total'] as num?)?.toInt() ?? raw.length;
+      });
+    } on ApiException catch (e) {
+      if (mounted && !silent) setState(() => _directoryError = e.message);
+    } catch (_) {
+      if (mounted && !silent) {
+        setState(() => _directoryError = 'Không thể tra cứu tài khoản.');
+      }
+    } finally {
+      if (mounted) setState(() => _searchingDirectory = false);
+    }
   }
 
   Future<void> _createAccount() async {
@@ -126,13 +186,23 @@ class _AccountsViewState extends State<AccountsView> {
     return e.message;
   }
 
-  Future<void> _lockAccountById(String accountId) async {
+  Future<void> _updateAccountStatus(
+    String accountId,
+    String targetStatus,
+  ) async {
+    final isLock = targetStatus == 'LOCKED';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Khóa tài khoản #$accountId?'),
-        content: const Text(
-          'Tài khoản này sẽ không thể đăng nhập và mọi phiên đang hoạt động sẽ bị thu hồi ngay lập tức. Hồ sơ căn hộ và cư trú vẫn được giữ nguyên.',
+        title: Text(
+          isLock
+              ? 'Khóa tài khoản #$accountId?'
+              : 'Mở khóa tài khoản #$accountId?',
+        ),
+        content: Text(
+          isLock
+              ? 'Tài khoản này sẽ không thể đăng nhập và mọi phiên đang hoạt động sẽ bị thu hồi ngay lập tức. Hồ sơ căn hộ và cư trú vẫn được giữ nguyên.'
+              : 'Tài khoản này sẽ được chuyển về ACTIVE và có thể đăng nhập lại. Các phiên đã thu hồi trước đó vẫn giữ nguyên.',
         ),
         actions: [
           TextButton(
@@ -142,9 +212,10 @@ class _AccountsViewState extends State<AccountsView> {
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFFDC2626),
+              backgroundColor:
+                  isLock ? const Color(0xFFDC2626) : const Color(0xFF15803D),
             ),
-            child: const Text('Xác nhận khóa'),
+            child: Text(isLock ? 'Xác nhận khóa' : 'Xác nhận mở khóa'),
           ),
         ],
       ),
@@ -160,7 +231,7 @@ class _AccountsViewState extends State<AccountsView> {
     try {
       final res = await widget.apiClient.patch(
         '/accounts/$accountId/status',
-        body: {'status': 'LOCKED'},
+        body: {'status': targetStatus},
       );
       final updated = HomeownerAccountRecord.fromJson(
         res['data'] as Map<String, dynamic>,
@@ -168,8 +239,15 @@ class _AccountsViewState extends State<AccountsView> {
       if (!mounted) return;
       setState(() {
         _upsertSessionAccount(updated);
+        final dirIdx =
+            _directoryAccounts.indexWhere((a) => a.id == updated.id);
+        if (dirIdx >= 0) {
+          _directoryAccounts = List<HomeownerAccountRecord>.from(
+            _directoryAccounts,
+          )..[dirIdx] = updated;
+        }
         _lockSuccess =
-            'Tài khoản #${updated.id} (${updated.username}) đang ở trạng thái LOCKED.';
+            'Tài khoản #${updated.id} (${updated.username}) đang ở trạng thái ${updated.status}.';
         _lockIdCtrl.clear();
       });
     } on ApiException catch (e) {
@@ -249,6 +327,8 @@ class _AccountsViewState extends State<AccountsView> {
                 ),
                 const SizedBox(height: 24),
                 _buildSessionAccountsSection(),
+                const SizedBox(height: 24),
+                _buildDirectorySection(),
               ],
             ),
           ),
@@ -445,7 +525,7 @@ class _AccountsViewState extends State<AccountsView> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              'Khóa tài khoản Chủ nhà (PATCH /accounts/{id}/status)',
+              'Khóa / Mở khóa tài khoản Chủ nhà (PATCH /accounts/{id}/status)',
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
@@ -454,7 +534,7 @@ class _AccountsViewState extends State<AccountsView> {
             ),
             const SizedBox(height: 6),
             const Text(
-              'Thu hồi toàn bộ phiên đăng nhập hiện có nhưng vẫn giữ nguyên lịch sử căn hộ và cư trú.',
+              'Chuyển trạng thái giữa ACTIVE và LOCKED. Khóa thu hồi phiên hiện có; mở khóa cho phép đăng nhập lại.',
               style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
             ),
             const SizedBox(height: 16),
@@ -472,7 +552,7 @@ class _AccountsViewState extends State<AccountsView> {
             TextFormField(
               controller: _lockIdCtrl,
               decoration: const InputDecoration(
-                labelText: 'ID Tài khoản Chủ nhà cần khóa *',
+                labelText: 'ID Tài khoản Chủ nhà *',
                 hintText: 'VD: 12',
                 border: OutlineInputBorder(),
               ),
@@ -486,30 +566,294 @@ class _AccountsViewState extends State<AccountsView> {
             ),
             const SizedBox(height: 18),
 
-            Align(
-              alignment: Alignment.centerRight,
-              child: FilledButton.icon(
-                onPressed: _locking
-                    ? null
-                    : () {
-                        if (_lockFormKey.currentState!.validate()) {
-                          _lockAccountById(_lockIdCtrl.text.trim());
-                        }
-                      },
-                icon: const Icon(Icons.lock_outline, size: 18),
-                label: Text(_locking ? 'Đang khóa...' : 'Khóa tài khoản'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFFDC2626),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 18,
-                    vertical: 14,
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  onPressed: _locking
+                      ? null
+                      : () {
+                          if (_lockFormKey.currentState!.validate()) {
+                            _updateAccountStatus(
+                              _lockIdCtrl.text.trim(),
+                              'ACTIVE',
+                            );
+                          }
+                        },
+                  icon: const Icon(Icons.lock_open_outlined, size: 18),
+                  label: const Text('Mở khóa (ACTIVE)'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF15803D),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
+                    ),
                   ),
                 ),
-              ),
+                FilledButton.icon(
+                  onPressed: _locking
+                      ? null
+                      : () {
+                          if (_lockFormKey.currentState!.validate()) {
+                            _updateAccountStatus(
+                              _lockIdCtrl.text.trim(),
+                              'LOCKED',
+                            );
+                          }
+                        },
+                  icon: const Icon(Icons.lock_outline, size: 18),
+                  label: Text(_locking ? 'Đang xử lý...' : 'Khóa tài khoản'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFDC2626),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildDirectorySection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Tra cứu tài khoản trong hệ thống (BE-19 · Tổng: $_directoryTotal)',
+          style: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            color: Color(0xFF1E293B),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: const Color(0xFFCBD5E1)),
+          ),
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SizedBox(
+                width: 240,
+                child: TextField(
+                  controller: _searchQueryCtrl,
+                  onSubmitted: (_) => _fetchDirectory(targetPage: 1),
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    labelText: 'Từ khóa (username, tên, email)',
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 170,
+                child: DropdownButtonFormField<String?>(
+                  initialValue: _filterRole,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    labelText: 'Vai trò',
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(),
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: null, child: Text('Tất cả')),
+                    DropdownMenuItem(
+                        value: 'HOMEOWNER', child: Text('HOMEOWNER')),
+                    DropdownMenuItem(value: 'ADMIN', child: Text('ADMIN')),
+                    DropdownMenuItem(
+                        value: 'TECHNICIAN', child: Text('TECHNICIAN')),
+                    DropdownMenuItem(value: 'GUARD', child: Text('GUARD')),
+                  ],
+                  onChanged: (v) {
+                    setState(() => _filterRole = v);
+                    _fetchDirectory(targetPage: 1);
+                  },
+                ),
+              ),
+              SizedBox(
+                width: 160,
+                child: DropdownButtonFormField<String?>(
+                  initialValue: _filterStatus,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    labelText: 'Trạng thái',
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(),
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: null, child: Text('Tất cả')),
+                    DropdownMenuItem(value: 'ACTIVE', child: Text('ACTIVE')),
+                    DropdownMenuItem(value: 'LOCKED', child: Text('LOCKED')),
+                    DropdownMenuItem(
+                        value: 'INACTIVE', child: Text('INACTIVE')),
+                  ],
+                  onChanged: (v) {
+                    setState(() => _filterStatus = v);
+                    _fetchDirectory(targetPage: 1);
+                  },
+                ),
+              ),
+              FilledButton.icon(
+                onPressed: _searchingDirectory
+                    ? null
+                    : () => _fetchDirectory(targetPage: 1),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF263852),
+                ),
+                icon: const Icon(Icons.search, size: 16),
+                label: Text(_searchingDirectory ? 'Đang tìm...' : 'Tra cứu'),
+              ),
+            ],
+          ),
+        ),
+        if (_directoryError != null) ...[
+          const SizedBox(height: 8),
+          _Banner(message: _directoryError!, isError: true),
+        ],
+        if (_directoryAccounts.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFCBD5E1)),
+            ),
+            child: Column(
+              children: _directoryAccounts
+                  .map(
+                    (acc) => Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      decoration: const BoxDecoration(
+                        border: Border(
+                          top: BorderSide(color: Color(0xFFE2E8F0)),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(flex: 1, child: Text('#${acc.id}')),
+                          Expanded(flex: 2, child: Text(acc.username)),
+                          Expanded(flex: 2, child: Text(acc.displayName)),
+                          Expanded(flex: 2, child: Text(acc.role)),
+                          Expanded(
+                            flex: 2,
+                            child: Text(
+                              acc.status,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: acc.status == 'ACTIVE'
+                                    ? const Color(0xFF15803D)
+                                    : const Color(0xFFB91C1C),
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            flex: 3,
+                            child: Wrap(
+                              spacing: 4,
+                              children: [
+                                TextButton.icon(
+                                  onPressed: () => _copyId(acc.id),
+                                  icon: const Icon(Icons.copy, size: 15),
+                                  label: const Text('Copy ID'),
+                                ),
+                                if (acc.role == 'HOMEOWNER' &&
+                                    acc.status == 'ACTIVE')
+                                  TextButton(
+                                    onPressed: _locking
+                                        ? null
+                                        : () => _updateAccountStatus(
+                                              acc.id,
+                                              'LOCKED',
+                                            ),
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: const Color(0xFFDC2626),
+                                    ),
+                                    child: const Text('Khóa'),
+                                  ),
+                                if (acc.role == 'HOMEOWNER' &&
+                                    acc.status == 'LOCKED')
+                                  TextButton(
+                                    onPressed: _locking
+                                        ? null
+                                        : () => _updateAccountStatus(
+                                              acc.id,
+                                              'ACTIVE',
+                                            ),
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: const Color(0xFF15803D),
+                                    ),
+                                    child: const Text('Mở khóa'),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Builder(
+            builder: (context) {
+              final totalPages =
+                  (_directoryTotal / _pageSize).ceil().clamp(1, 999999);
+              return Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 10,
+                runSpacing: 8,
+                children: [
+                  Text(
+                    'Trang $_page / $totalPages ($_directoryTotal tài khoản)',
+                    style:
+                        const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      OutlinedButton(
+                        onPressed: (_searchingDirectory || _page <= 1)
+                            ? null
+                            : () => _fetchDirectory(targetPage: _page - 1),
+                        child: const Text('Trang trước'),
+                      ),
+                      OutlinedButton(
+                        onPressed: (_searchingDirectory || _page >= totalPages)
+                            ? null
+                            : () => _fetchDirectory(targetPage: _page + 1),
+                        child: const Text('Trang sau'),
+                      ),
+                    ],
+                  ),
+                ],
+              );
+            },
+          ),
+        ],
+      ],
     );
   }
 
@@ -527,7 +871,7 @@ class _AccountsViewState extends State<AccountsView> {
         ),
         const SizedBox(height: 4),
         const Text(
-          'Backend hiện chưa cung cấp API liệt kê toàn bộ tài khoản — danh sách dưới đây lưu các tài khoản vừa tạo/cập nhật trong phiên này để bạn tiện sao chép ID.',
+          'Danh sách các tài khoản vừa tạo hoặc cập nhật trong phiên hiện tại để bạn tiện sao chép ID.',
           style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
         ),
         const SizedBox(height: 10),
@@ -628,12 +972,29 @@ class _AccountsViewState extends State<AccountsView> {
                                     TextButton(
                                       onPressed: _locking
                                           ? null
-                                          : () => _lockAccountById(acc.id),
+                                          : () => _updateAccountStatus(
+                                                acc.id,
+                                                'LOCKED',
+                                              ),
                                       style: TextButton.styleFrom(
                                         foregroundColor:
                                             const Color(0xFFDC2626),
                                       ),
                                       child: const Text('Khóa'),
+                                    ),
+                                  if (acc.status == 'LOCKED')
+                                    TextButton(
+                                      onPressed: _locking
+                                          ? null
+                                          : () => _updateAccountStatus(
+                                                acc.id,
+                                                'ACTIVE',
+                                              ),
+                                      style: TextButton.styleFrom(
+                                        foregroundColor:
+                                            const Color(0xFF15803D),
+                                      ),
+                                      child: const Text('Mở khóa'),
                                     ),
                                 ],
                               ),

@@ -6,6 +6,14 @@ info:
 servers:
     - url: http://127.0.0.1:3000/api/v1
       description: Backend local
+    - url: http://{lanHost}:{apiPort}/api/v1
+      description: Backend demo với cấu hình Compose LAN
+      variables:
+          lanHost:
+              default: "192.168.1.20"
+              description: Thay bằng IPv4 LAN của laptop demo
+          apiPort:
+              default: "3000"
 
 security:
     - bearerAuth: []
@@ -166,6 +174,117 @@ paths:
                                         role: HOMEOWNER,
                                     }
                 "401": { $ref: "#/components/responses/Unauthorized" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /operation-map/floors/{floor}/layout:
+        get:
+            operationId: getOperationMapFloorLayout
+            tags: [Apartments]
+            summary: Đọc mặt bằng vận hành theo tầng
+            description: >
+                Chỉ ADMIN. Căn được ghép theo mã A{tầng}{vị trí hai chữ số}.
+                Thang máy ELV-01 đến ELV-06 dùng chung các tầng. Camera CAM-{tầng hai chữ số}-{vị trí hai chữ số}
+                và chuông BC-{tầng hai chữ số}-{vị trí hai chữ số} được ghép riêng từng tầng.
+                Vị trí chưa có bản ghi được bỏ khỏi danh sách. Cảnh báo cháy đang mở được ghép qua source_reference.
+            parameters:
+                - name: floor
+                  in: path
+                  required: true
+                  schema: { type: integer, minimum: 6, maximum: 25 }
+            responses:
+                "200":
+                    description: Căn hộ, chủ nhà hiện tại và các thiết bị đã liên kết
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: object
+                                        required: [floorNumber, apartments, devices]
+                                        properties:
+                                            floorNumber: { type: integer }
+                                            apartments:
+                                                type: array
+                                                items:
+                                                    allOf:
+                                                        - $ref: "#/components/schemas/ApartmentSummary"
+                                                        - type: object
+                                                          required: [slot, ownerName]
+                                                          properties:
+                                                              slot: { type: integer, minimum: 1, maximum: 18 }
+                                                              ownerName: { type: [string, "null"] }
+                                            devices:
+                                                type: array
+                                                items:
+                                                    type: object
+                                                    required: [slot, code, type, name, location, status, installedOn, statusChangedAt, statusNote, fireEvent]
+                                                    properties:
+                                                        slot: { type: integer, minimum: 1, maximum: 6 }
+                                                        code: { type: string }
+                                                        type: { type: string, enum: [ELEVATOR, CAMERA, FIRE_SAFETY] }
+                                                        name: { type: string }
+                                                        location: { type: string }
+                                                        status: { type: string }
+                                                        installedOn: { type: [string, "null"], format: date }
+                                                        statusChangedAt: { type: [string, "null"], format: date-time }
+                                                        statusNote: { type: [string, "null"] }
+                                                        fireEvent:
+                                                            type: [object, "null"]
+                                                            required: [reference, detectedAt, simulated]
+                                                            properties:
+                                                                reference: { type: string }
+                                                                detectedAt: { type: string, format: date-time }
+                                                                simulated: { type: boolean }
+                "400":
+                    description: Tầng ngoài phạm vi 6 đến 25
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/Forbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /operation-map/basements:
+        get:
+            operationId: getOperationMapBasements
+            tags: [Parking]
+            summary: Đọc sơ đồ hầm ô tô B1–B3
+            description: >-
+                Chỉ ADMIN. Sơ đồ có 78 ô ở B1, 78 ô ở B2 và 75 ô ở B3.
+                Tọa độ là góc trên trái của ô trên mặt bằng FE-Admin, với khung rộng 900 đơn vị.
+                Các ô đã ngừng sử dụng vĩnh viễn vẫn giữ lịch sử nhưng không xuất hiện trong spaces.
+            responses:
+                "200":
+                    description: Sức chứa, lượt xe đang mở và vị trí ô đỗ theo tầng hầm
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items:
+                                            type: object
+                                            required: [floor, capacity, status, occupied, unassigned, spaces]
+                                            properties:
+                                                floor: { type: string, enum: [B1, B2, B3] }
+                                                capacity: { type: integer, minimum: 0 }
+                                                status: { type: string, enum: [ACTIVE, CLOSED, MAINTENANCE] }
+                                                occupied: { type: integer, minimum: 0 }
+                                                unassigned: { type: integer, minimum: 0, description: Lượt xe đang mở chưa được gán ô đỗ }
+                                                spaces:
+                                                    type: array
+                                                    items:
+                                                        type: object
+                                                        required: [code, x, y, status, licensePlate]
+                                                        properties:
+                                                            code: { type: string, example: C01 }
+                                                            x: { type: number }
+                                                            y: { type: number }
+                                                            status: { type: string, enum: [UNRECORDED, OCCUPIED, OUT_OF_SERVICE] }
+                                                            licensePlate: { type: [string, "null"] }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/Forbidden" }
                 "500": { $ref: "#/components/responses/InternalError" }
 
     /apartments:
@@ -699,10 +818,10 @@ paths:
         patch:
             operationId: lockHomeownerAccount
             tags: [Accounts]
-            summary: Khóa tài khoản chủ nhà
+            summary: Khóa hoặc mở khóa tài khoản chủ nhà
             description: >
-                Chỉ ADMIN được khóa. Gửi lại yêu cầu với tài khoản đã LOCKED vẫn thành công.
-                Sau khi khóa, token của tài khoản nhận 401 ở các API yêu cầu xác thực.
+                Chỉ ADMIN được đổi trạng thái giữa ACTIVE và LOCKED. Gửi lại trạng thái hiện tại
+                trả 200. Khóa thu hồi phiên. Mở khóa cho phép đăng nhập lại và giữ nguyên phiên đã thu hồi.
             parameters:
                 - $ref: "#/components/parameters/AccountId"
             requestBody:
@@ -714,16 +833,16 @@ paths:
                             additionalProperties: false
                             required: [status]
                             properties:
-                                status: { type: string, const: LOCKED }
-                        example: { status: LOCKED }
+                                status: { type: string, enum: [ACTIVE, LOCKED] }
+                        example: { status: ACTIVE }
             responses:
                 "200":
-                    description: Tài khoản chủ nhà đang ở trạng thái LOCKED.
+                    description: Tài khoản chủ nhà ở trạng thái yêu cầu.
                     content:
                         application/json:
                             schema: { $ref: "#/components/schemas/HomeownerAccountResponse" }
                             example:
-                                data: { id: "12", username: linh, displayName: Linh mẫu, role: HOMEOWNER, status: LOCKED }
+                                data: { id: "12", username: linh, displayName: Linh mẫu, role: HOMEOWNER, status: ACTIVE }
                 "400": { $ref: "#/components/responses/InvalidBody" }
                 "401": { $ref: "#/components/responses/Unauthorized" }
                 "403": { $ref: "#/components/responses/OperationForbidden" }
@@ -1149,7 +1268,9 @@ paths:
             tags: [Invoices]
             summary: Xem trước hóa đơn của căn cho một kỳ
             description: >-
-                Chỉ ADMIN. Tính từng dòng phí từ diện tích, chỉ số và đơn giá có hiệu lực ngày 1 của kỳ, không ghi dữ liệu.
+                Chỉ ADMIN. Tính phí từ diện tích, chỉ số, vé tháng và đơn giá có hiệu lực ngày 1 của kỳ.
+                Mỗi vé ACTIVE bắt đầu trong kỳ theo giờ Việt Nam và chưa liên kết hóa đơn có một dòng PARKING_MONTHLY.
+                Mỗi dòng dùng một đơn vị theo biểu giá cấu hình. Nếu kỳ đã có hóa đơn, trả các dòng đã lưu của hóa đơn đó.
                 `issuable` là false khi thiếu chỉ số hoặc đơn giá (`missing`) hoặc kỳ đã có hóa đơn (`issuedInvoiceId`).
             parameters:
                 - $ref: "#/components/parameters/ResidencyApartmentId"
@@ -1180,6 +1301,8 @@ paths:
             summary: Phát hành hóa đơn của căn cho một kỳ
             description: >-
                 Chỉ ADMIN. Tính lại các dòng như bản xem trước và lưu hóa đơn ISSUED cùng số lượng, đơn vị, đơn giá đã dùng.
+                Dòng PARKING_MONTHLY và liên kết tới vé được ghi trong cùng transaction. Vé cấp sau khi kỳ đã có hóa đơn
+                vẫn có thể được cấp và dùng theo hiệu lực, còn khoản phí chờ quy trình xử lý riêng.
                 Mỗi căn và kỳ có một hóa đơn với số `HD-YYYYMM-<mã căn>`. Phát hành lại cùng kỳ trả `200` với hóa đơn đã có.
                 `dueDate` mặc định là ngày 15 tháng sau kỳ, hoặc 15 ngày sau hôm nay nếu mốc đó đã qua.
             parameters:
@@ -1278,6 +1401,115 @@ paths:
                     content:
                         application/json:
                             schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /invoices/{invoiceId}/payment-due-reminder:
+        post:
+            operationId: deliverPaymentDueReminder
+            tags: [Alerts]
+            summary: ADMIN gửi nhắc hạn thủ công cho một hóa đơn căn hộ
+            description: >
+                Chọn hóa đơn ISSUED đến hạn theo ngày Việt Nam và còn nợ sau
+                các khoản phân bổ SUCCEEDED. Một alert cho mỗi hóa đơn.
+                Sau chuyển chủ, gửi lại sẽ thêm chủ hiệu lực vào cùng alert.
+                Nếu receipt đang PENDING hoặc FAILED, gửi lại sẽ phân phối vào inbox.
+                Thao tác dùng inbox trong app và không gửi push.
+            parameters:
+                - name: invoiceId
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            responses:
+                "200":
+                    description: Kết quả gửi hoặc lý do bỏ qua
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data: { $ref: "#/components/schemas/PaymentReminderResult" }
+                "400": { $ref: "#/components/responses/InvalidBody" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: INVOICE_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /alerts:
+        get:
+            operationId: listMyAlerts
+            tags: [Alerts]
+            summary: Hộp thư nhắc hạn của HOMEOWNER
+            description: >
+                Chỉ trả mục đã phân phối cho chính tài khoản, chưa được đóng,
+                còn nợ và thuộc căn đang có quyền theo lịch sở hữu.
+                Mục đã đọc vẫn hiện khi đáp ứng các điều kiện trên.
+            responses:
+                "200":
+                    description: Danh sách nhắc hạn
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/PaymentReminder" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /alerts/{id}/receipt:
+        patch:
+            operationId: markMyAlertRead
+            tags: [Alerts]
+            summary: HOMEOWNER ghi nhận đã đọc
+            description: Gửi lặp trả thời điểm đọc lần đầu. Mục ngoài quyền xem trả cùng lỗi 404 như ID không tồn tại.
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            additionalProperties: false
+                            required: [read]
+                            properties:
+                                read: { type: boolean, const: true }
+                        example: { read: true }
+            responses:
+                "200":
+                    description: Receipt của tài khoản hiện tại
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: object
+                                        required: [id, readAt]
+                                        properties:
+                                            id: { $ref: "#/components/schemas/BlueMoonId" }
+                                            readAt: { type: string, format: date-time }
+                "400": { $ref: "#/components/responses/InvalidBody" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: ALERT_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "413": { $ref: "#/components/responses/PayloadTooLarge" }
                 "500": { $ref: "#/components/responses/InternalError" }
 
     /payments:
@@ -2099,13 +2331,49 @@ paths:
                             schema: { $ref: "#/components/schemas/Error" }
                 "500": { $ref: "#/components/responses/InternalError" }
 
+    /operation-map/floors/{floor}:
+        get:
+            operationId: getOperationMapFloor
+            tags: [Operation map]
+            summary: Bản đồ vận hành theo tầng dành cho ADMIN
+            description: >
+                Mã căn và thiết bị khớp asset theo đúng chữ hoa và chữ thường.
+                Tầng hợp lệ không có căn hoặc thiết bị riêng trả các mảng rỗng.
+                Thiết bị toàn tòa xuất hiện trên tầng có dữ liệu. Cảnh báo FIRE
+                chưa xử lý được ghép bằng sourceReference và facilityCode.
+            parameters:
+                - name: floor
+                  in: path
+                  required: true
+                  schema:
+                      type: string
+                      pattern: '^(0|B?[1-9][0-9]{0,9})$'
+                  description: 0 là tầng trệt. 1 là tầng 1. B1 là tầng hầm -1. Số tầng phải nằm trong giới hạn int32.
+                  example: B1
+            responses:
+                "200":
+                    description: Dữ liệu bản đồ tầng
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data: { $ref: "#/components/schemas/OperationMapFloor" }
+                "400": { $ref: "#/components/responses/InvalidBody" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
     /parking-registrations:
         post:
             operationId: registerVehicle
             tags: [Parking]
             summary: Chủ nhà đăng ký gửi xe tháng
             description: >-
-                Chỉ HOMEOWNER, cho căn đang sở hữu. Biển số được viết hoa và bỏ khoảng trắng, dấu chấm, dấu gạch
+                Chỉ HOMEOWNER, cho ô tô của căn đang được gán. BE kiểm tra lại quyền trong giao dịch tạo đơn.
+                Nếu chuyển chủ hoàn tất trước bước kiểm tra, chủ cũ nhận `403 APARTMENT_NOT_OWNED`.
+                Biển số được viết hoa và bỏ khoảng trắng, dấu chấm, dấu gạch
                 (`30a-123.45` thành `30A12345`). Một xe chỉ có một đăng ký đang chờ hoặc đã duyệt.
             requestBody:
                 required: true
@@ -2117,10 +2385,10 @@ paths:
                             properties:
                                 apartmentId: { $ref: "#/components/schemas/BlueMoonId" }
                                 licensePlate: { type: string, example: 30A-123.45 }
-                                vehicleType: { $ref: "#/components/schemas/VehicleType" }
+                                vehicleType: { type: string, const: CAR }
                                 brand: { type: [string, "null"], maxLength: 100 }
                                 color: { type: [string, "null"], maxLength: 50 }
-                                requestedStartDate: { type: string, format: date, description: Không trước hôm nay }
+                                requestedStartDate: { type: string, format: date, description: Từ hôm nay theo giờ Việt Nam. Tháng của ngày này là kỳ cấp vé sớm nhất. }
             responses:
                 "201":
                     description: Đăng ký PENDING
@@ -2133,10 +2401,15 @@ paths:
                                     data: { $ref: "#/components/schemas/ParkingRegistration" }
                 "400": { $ref: "#/components/responses/FieldErrors" }
                 "401": { $ref: "#/components/responses/Unauthorized" }
-                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "403":
+                    description: FORBIDDEN nếu sai vai trò hoặc APARTMENT_NOT_OWNED nếu căn ngoài phạm vi hiện tại.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
                 "409":
                     description: >-
-                        REGISTRATION_EXISTS; VEHICLE_TYPE_MISMATCH khi biển số đã ghi với loại xe khác.
+                        REGISTRATION_EXISTS khi xe còn đơn PENDING hoặc APPROVED, kể cả sau khi chuyển chủ.
+                        VEHICLE_TYPE_MISMATCH khi biển số đã ghi với loại xe khác.
                     content:
                         application/json:
                             schema: { $ref: "#/components/schemas/Error" }
@@ -2146,7 +2419,9 @@ paths:
             tags: [Parking]
             summary: Danh sách đăng ký gửi xe
             description: >-
-                ADMIN xem tất cả; HOMEOWNER xem đăng ký mình đã gửi.
+                ADMIN xem tất cả. HOMEOWNER chỉ xem đơn mình đã nộp và vé tháng của các đơn đó, kể cả sau khi chuyển căn.
+                Người nhận căn xem các đơn do chính mình nộp. Mỗi đơn trả ID và số căn liên kết với đơn.
+                Chuyển chủ giữ nguyên người nộp, trạng thái đăng ký, vé và lượt xe đang mở.
             parameters:
                 - name: status
                   in: query
@@ -2211,7 +2486,7 @@ paths:
                             schema: { $ref: "#/components/schemas/Error" }
                 "409":
                     description: >-
-                        REGISTRATION_NOT_PENDING
+                        REGISTRATION_NOT_PENDING; CAR_ONLY khi duyệt đăng ký xe cũ khác loại ô tô.
                     content:
                         application/json:
                             schema: { $ref: "#/components/schemas/Error" }
@@ -2223,8 +2498,9 @@ paths:
             tags: [Parking]
             summary: Admin cấp vé tháng
             description: >-
-                Chỉ ADMIN, với đăng ký APPROVED. Vé có hiệu lực từ 00:00 ngày 1 tới 00:00 ngày 1 tháng sau, giờ Việt Nam.
-                Mỗi tháng một vé; cấp lại cùng tháng trả `200` và không tạo thêm.
+                Chỉ ADMIN, với đăng ký ô tô ở trạng thái APPROVED. Kỳ sớm nhất là tháng chứa `requestedStartDate` theo giờ Việt Nam.
+                Vé có hiệu lực từ 00:00 ngày 1 đến trước 00:00 ngày 1 tháng sau, kể cả khi ngày yêu cầu ở giữa tháng.
+                Cấp lại cùng kỳ hợp lệ trả `200` và không tạo thêm vé.
             parameters:
                 - name: registrationId
                   in: path
@@ -2258,7 +2534,18 @@ paths:
                                 required: [data]
                                 properties:
                                     data: { $ref: "#/components/schemas/ParkingRegistration" }
-                "400": { $ref: "#/components/responses/FieldErrors" }
+                "400":
+                    description: >-
+                        INVALID_JSON hoặc INVALID_INPUT. Kỳ trước tháng bắt đầu trả BEFORE_REQUESTED_START_MONTH ở trường period.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                            example:
+                                error:
+                                    code: INVALID_INPUT
+                                    message: Parking details are invalid.
+                                    fields:
+                                        - { field: period, reason: BEFORE_REQUESTED_START_MONTH }
                 "401": { $ref: "#/components/responses/Unauthorized" }
                 "403": { $ref: "#/components/responses/OperationForbidden" }
                 "404":
@@ -2269,7 +2556,7 @@ paths:
                             schema: { $ref: "#/components/schemas/Error" }
                 "409":
                     description: >-
-                        REGISTRATION_NOT_APPROVED
+                        REGISTRATION_NOT_APPROVED; CAR_ONLY khi đăng ký cũ thuộc loại xe khác.
                     content:
                         application/json:
                             schema: { $ref: "#/components/schemas/Error" }
@@ -2296,6 +2583,41 @@ paths:
                                         items: { $ref: "#/components/schemas/ParkingArea" }
                 "401": { $ref: "#/components/responses/Unauthorized" }
                 "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /parking-areas/{areaId}/spaces:
+        get:
+            operationId: listParkingAreaSpaces
+            tags: [Parking]
+            summary: Bản đồ ô đỗ theo khu
+            description: >-
+                ADMIN, GUARD. Trả các ô còn trên sơ đồ theo mã ô, kèm trạng thái vận hành và trạng thái ghi nhận có xe.
+                UNRECORDED_OCCUPANCY nghĩa là chưa ghi nhận xe ở ô. Các lượt chưa gán ô vẫn chiếm sức chứa trong
+                GET /parking-areas. Tọa độ theo hệ tọa độ sơ đồ của khu.
+            parameters:
+                - name: areaId
+                  in: path
+                  required: true
+                  schema: { type: string, pattern: '^[1-9][0-9]{0,18}$' }
+            responses:
+                "200":
+                    description: Danh sách ô. Khu chưa khai báo ô có danh sách rỗng.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/ParkingSpace" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: AREA_NOT_FOUND khi mã khu sai hoặc khu không tồn tại
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
                 "500": { $ref: "#/components/responses/InternalError" }
 
     /parking-sessions:
@@ -2338,8 +2660,9 @@ paths:
             tags: [Parking]
             summary: Ghi nhận xe vào
             description: >-
-                ADMIN, GUARD. Xe có vé tháng còn hiệu lực nhận vé MONTHLY, xe khác nhận vé lượt theo loại xe. Xe lần
-                đầu vào cần `vehicleType`. Các lượt vào cùng khu được xử lý lần lượt nên không vượt sức chứa.
+                ADMIN, GUARD. Ô tô có vé tháng còn hiệu lực nhận vé MONTHLY. BE bỏ qua vé cũ có kỳ trước tháng
+                của `requestedStartDate`. Ô tô thiếu vé hợp lệ nhận vé TRIP_CAR. Xe lần đầu vào cần `vehicleType: CAR`.
+                Các lượt vào cùng khu được xử lý lần lượt nên không vượt sức chứa.
             requestBody:
                 required: true
                 content:
@@ -2350,7 +2673,7 @@ paths:
                             properties:
                                 licensePlate: { type: string }
                                 areaId: { $ref: "#/components/schemas/BlueMoonId" }
-                                vehicleType: { $ref: "#/components/schemas/VehicleType" }
+                                vehicleType: { type: string, const: CAR }
                                 spaceCode: { type: [string, "null"], description: Ô đỗ nếu biết, ví dụ C01 }
             responses:
                 "201":
@@ -2367,7 +2690,7 @@ paths:
                 "403": { $ref: "#/components/responses/OperationForbidden" }
                 "409":
                     description: >-
-                        VEHICLE_ALREADY_INSIDE; AREA_FULL; WRONG_AREA; AREA_CLOSED; AREA_NOT_FOUND; SPACE_UNAVAILABLE.
+                        VEHICLE_ALREADY_INSIDE; AREA_FULL; WRONG_AREA; AREA_CLOSED; AREA_NOT_FOUND; SPACE_UNAVAILABLE; VEHICLE_TYPE_MISMATCH.
                     content:
                         application/json:
                             schema: { $ref: "#/components/schemas/Error" }
@@ -2379,8 +2702,9 @@ paths:
             tags: [Parking]
             summary: Ghi nhận xe ra và thu phí
             description: >-
-                ADMIN, GUARD. Vé tháng còn hiệu lực lúc ra thì miễn phí; hết hạn trong lúc gửi hoặc vé lượt thì thu một
-                lượt tiền mặt. Giải phóng ô đỗ. Gọi lại với lượt đã ra trả `200` cùng kết quả, không thu thêm.
+                ADMIN, GUARD. Lượt vào bằng vé tháng được miễn phí khi xe còn vé tháng hợp lệ lúc ra.
+                Vé cũ cấp trước tháng bắt đầu đề nghị bị bỏ qua. Vé lượt hoặc vé tháng hết hiệu lực trong lúc gửi
+                thu một lượt tiền mặt. Giải phóng ô đỗ. Gọi lại với lượt đã ra trả `200` cùng kết quả, không thu thêm.
             parameters:
                 - name: sessionId
                   in: path
@@ -2697,7 +3021,7 @@ components:
                         REQUIRED_FOR_FIRST_READING, REQUIRED_WHEN_PREVIOUS_DIFFERS, BELOW_PREVIOUS_READING,
                         ALREADY_RECORDED, LATER_PERIOD_RECORDED, NEXT_PERIOD_LOCKED, ABOVE_NEXT_READING,
                         NOT_FIRST_DAY_OF_MONTH, NOT_AFTER_CURRENT_RATE, PERIOD_ALREADY_INVOICED,
-                        REQUIRED_FOR_FIRST_RATE, DIFFERENT_FROM_CURRENT_RATE
+                        REQUIRED_FOR_FIRST_RATE, DIFFERENT_FROM_CURRENT_RATE, BEFORE_REQUESTED_START_MONTH
                     example: BELOW_PREVIOUS_READING
 
         UtilityType:
@@ -3116,6 +3440,17 @@ components:
                 occupied: { type: integer }
                 available: { type: integer }
 
+        ParkingSpace:
+            type: object
+            required: [code, vehicleType, operationalStatus, occupancyStatus, mapX, mapY]
+            properties:
+                code: { type: string }
+                vehicleType: { type: string, examples: [CAR, MOTORBIKE] }
+                operationalStatus: { type: string, enum: [AVAILABLE, OUT_OF_SERVICE] }
+                occupancyStatus: { type: string, enum: [OCCUPIED, UNRECORDED_OCCUPANCY] }
+                mapX: { type: number }
+                mapY: { type: number }
+
         ParkingSession:
             type: object
             required: [id, licensePlate, vehicleType, areaId, areaCode, spaceCode, ticket, monthlyPass, entryTime, exitTime, fee, collectedAmount, receiptNumber]
@@ -3141,6 +3476,84 @@ components:
                 fee: { type: [string, "null"], description: Đồng; null khi xe chưa ra }
                 collectedAmount: { type: [string, "null"] }
                 receiptNumber: { type: [string, "null"], description: Có khi thu tiền, ví dụ PX-000002 }
+
+        OperationMapFloor:
+            type: object
+            required: [floor, apartments, facilities, fireAlerts]
+            properties:
+                floor: { type: string, example: B1 }
+                apartments:
+                    type: array
+                    items: { $ref: "#/components/schemas/OperationMapApartment" }
+                facilities:
+                    type: array
+                    items: { $ref: "#/components/schemas/OperationMapFacility" }
+                fireAlerts:
+                    type: array
+                    items: { $ref: "#/components/schemas/OperationMapFireAlert" }
+        OperationMapApartment:
+            type: object
+            required: [id, apartmentNumber, currentOwner]
+            properties:
+                id: { $ref: "#/components/schemas/BlueMoonId" }
+                apartmentNumber: { type: string, example: A101 }
+                currentOwner:
+                    type: [object, "null"]
+                    required: [id, displayName]
+                    properties:
+                        id: { $ref: "#/components/schemas/BlueMoonId" }
+                        displayName: { type: string }
+        OperationMapFacility:
+            type: object
+            required: [facilityCode, name, scope, currentStatus, latestStatusChange]
+            properties:
+                facilityCode: { type: string, example: ELV-01 }
+                name: { type: string }
+                scope: { type: string, enum: [FLOOR, BUILDING] }
+                currentStatus: { type: string, enum: [OPERATIONAL, MAINTENANCE, BROKEN, OUT_OF_SERVICE] }
+                latestStatusChange:
+                    type: [object, "null"]
+                    required: [id, status, changedAt]
+                    properties:
+                        id: { $ref: "#/components/schemas/BlueMoonId" }
+                        status: { type: string, enum: [OPERATIONAL, MAINTENANCE, BROKEN, OUT_OF_SERVICE] }
+                        changedAt: { type: string, format: date-time }
+        OperationMapFireAlert:
+            type: object
+            required: [id, title, severity, eventReference, facilityCode, detectedAt, isSimulated]
+            properties:
+                id: { $ref: "#/components/schemas/BlueMoonId" }
+                title: { type: string }
+                severity: { type: string, enum: [INFO, WARNING, CRITICAL] }
+                eventReference: { type: string }
+                facilityCode: { type: string }
+                detectedAt: { type: string, format: date-time }
+                isSimulated: { type: boolean }
+
+        PaymentReminderResult:
+            type: object
+            required: [outcome, alertId]
+            properties:
+                outcome:
+                    type: string
+                    enum: [DELIVERED, UNCHANGED, NOT_ELIGIBLE, NO_CURRENT_OWNER, ALERT_RESOLVED]
+                alertId:
+                    anyOf:
+                        - $ref: "#/components/schemas/BlueMoonId"
+                        - type: "null"
+        PaymentReminder:
+            type: object
+            required: [id, type, title, message, severity, invoiceId, dueDate, deliveredAt, readAt]
+            properties:
+                id: { $ref: "#/components/schemas/BlueMoonId" }
+                type: { type: string, const: PAYMENT_DUE }
+                title: { type: string }
+                message: { type: string }
+                severity: { type: string, enum: [INFO, WARNING, CRITICAL] }
+                invoiceId: { $ref: "#/components/schemas/BlueMoonId" }
+                dueDate: { type: string, format: date }
+                deliveredAt: { type: string, format: date-time }
+                readAt: { type: [string, "null"], format: date-time }
 
         Error:
             type: object

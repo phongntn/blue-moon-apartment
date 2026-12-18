@@ -52,31 +52,34 @@ export function createHomeownerAccount(input: CreateHomeownerInput) {
     });
 }
 
-export function lockHomeownerAccount(accountId: bigint) {
+export function setHomeownerStatus(accountId: bigint, target: "LOCKED" | "ACTIVE") {
     return prisma.$transaction(async (tx) => {
-        const homeowner = {
-            account_id: accountId,
-            role: { role_code: "HOMEOWNER" },
-        };
+        // Use the same account row as the login check before revoking sessions.
+        const [account] = await tx.$queryRaw<{ status: string }[]>`
+            SELECT u.status FROM blue_moon.user_account u
+            JOIN blue_moon.role r ON r.role_id = u.role_id
+            WHERE u.account_id = ${accountId} AND r.role_code = 'HOMEOWNER'
+            FOR UPDATE OF u
+        `;
+        if (!account) return null;
 
-        // Update only ACTIVE accounts. Never change INACTIVE to LOCKED.
-        await tx.user_account.updateMany({
-            where: { ...homeowner, status: "ACTIVE" },
-            data: { status: "LOCKED" },
-        });
+        const previous = target === "LOCKED" ? "ACTIVE" : "LOCKED";
+        if (account.status === previous) {
+            await tx.user_account.update({
+                where: { account_id: accountId },
+                data: { status: target },
+            });
+        }
 
-        // Sign the account out everywhere. Also covers a repeated lock request.
-        await tx.auth_session.updateMany({
-            where: {
-                account_id: accountId,
-                revoked_at: null,
-                user_account: homeowner,
-            },
-            data: { revoked_at: new Date() },
-        });
+        if (target === "LOCKED") {
+            await tx.auth_session.updateMany({
+                where: { account_id: accountId, revoked_at: null },
+                data: { revoked_at: new Date() },
+            });
+        }
 
-        return tx.user_account.findFirst({
-            where: homeowner,
+        return tx.user_account.findUniqueOrThrow({
+            where: { account_id: accountId },
             select: managedAccountSelect,
         });
     });
