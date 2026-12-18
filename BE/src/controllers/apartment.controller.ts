@@ -1,14 +1,20 @@
-import { response } from "express";
 import { sendError } from "../middleware/error-handler.ts";
 import type { AuthenticatedHandler } from "../middleware/require-auth.ts";
+import type { Response } from "express";
 import {
     getApartments,
     getApartmentDetail,
+    getApartmentStatusHistory,
+    updateApartmentStatus,
 } from "../services/apartment.services.ts";
 import {
     assignInitialOwner,
     transferApartmentOwner,
 } from "../services/ownership.service.ts";
+
+type StatusResult = Awaited<
+    ReturnType<typeof updateApartmentStatus | typeof getApartmentStatusHistory>
+>;
 
 export const listApartmentsController: AuthenticatedHandler = async (
     _request,
@@ -196,4 +202,82 @@ export const transferApartmentOwnerController: AuthenticatedHandler = async (
                 "Select an active homeowner account.",
             );
     }
+};
+
+function sendStatusResult(response: Response, result: StatusResult) {
+    switch (result.kind) {
+        case "ok":
+            response.json({ data: result.data });
+            return;
+        case "forbidden":
+            return sendError(
+                response,
+                403,
+                "FORBIDDEN",
+                "You cannot perform this apartment operation",
+            );
+        case "invalid-id":
+            return sendError(
+                response,
+                400,
+                "INVALID_APARTMENT_ID",
+                "Apartment ID is invalid",
+            );
+        case "invalid-input":
+            return sendError(
+                response,
+                400,
+                "INVALID_INPUT",
+                "Send exactly one valid status and its expected value.",
+            );
+        case "not-found":
+            return sendError(
+                response,
+                404,
+                "APARTMENT_NOT_FOUND",
+                "Apartment was not found",
+            );
+        case "status-changed":
+            return sendError(
+                response,
+                409,
+                "STATUS_CHANGED",
+                "Reload the apartment and try again.",
+            );
+        case "same-status":
+            return sendError(
+                response,
+                409,
+                "SAME_STATUS",
+                "The apartment already has this status",
+            );
+    }
+    result satisfies never;
+}
+
+export const updateApartmentStatusController: AuthenticatedHandler = async (
+    request,
+    response,
+) => {
+    sendStatusResult(
+        response,
+        await updateApartmentStatus(
+            response.locals.user,
+            request.params.id,
+            request.body,
+        ),
+    );
+};
+
+export const getApartmentStatusHistoryController: AuthenticatedHandler = async (
+    request,
+    response,
+) => {
+    sendStatusResult(
+        response,
+        await getApartmentStatusHistory(
+            response.locals.user,
+            request.params.id,
+        ),
+    );
 };

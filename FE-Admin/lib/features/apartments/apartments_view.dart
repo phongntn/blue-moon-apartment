@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../../core/api_client.dart';
 import 'apartment_detail_view.dart';
 import 'apartment_models.dart';
+import 'operation_map/operation_map_view.dart';
 
 class ApartmentsView extends StatefulWidget {
   final ApiClient apiClient;
@@ -19,6 +21,7 @@ class _ApartmentsViewState extends State<ApartmentsView> {
   List<ApartmentSummary> _apartments = const [];
   int? _selectedFloor;
   ApartmentSummary? _selectedApartment;
+  bool _showMap = false;
 
   @override
   void initState() {
@@ -87,106 +90,132 @@ class _ApartmentsViewState extends State<ApartmentsView> {
       ..sort();
     final filtered = _filteredApartments;
 
-    return Padding(
-      padding: const EdgeInsets.all(28),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Quản lý Căn hộ',
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF1E293B),
-                    ),
-                  ),
-                  SizedBox(height: 4),
-                  Text(
-                    'Danh sách căn hộ thuộc tòa nhà Blue Moon (GET /api/v1/apartments)',
-                    style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-                  ),
-                ],
-              ),
-              OutlinedButton.icon(
-                onPressed: _loading ? null : _fetchApartments,
-                icon: const Icon(Icons.refresh, size: 16),
-                label: const Text('Làm mới'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
-
-          // Filter bar (A1)
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFFCBD5E1)),
-            ),
-            child: Row(
+    return DefaultTabController(
+      length: 2,
+      initialIndex: _showMap ? 1 : 0,
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Expanded(
-                  child: TextField(
-                    controller: _searchCtrl,
-                    onChanged: (_) => setState(() {}),
-                    decoration: const InputDecoration(
-                      isDense: true,
-                      prefixIcon: Icon(Icons.search, size: 18),
-                      hintText: 'Tìm theo mã căn (VD: A101)...',
-                      filled: true,
-                      fillColor: Colors.white,
-                      border: OutlineInputBorder(),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Quản lý Căn hộ',
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF1E293B),
+                      ),
                     ),
-                  ),
+                    const SizedBox(height: 4),
+                    Text(
+                      _showMap
+                          ? 'Blue Moon Apartment · Giám sát căn hộ và thiết bị công cộng'
+                          : 'Danh sách căn hộ thuộc tòa nhà Blue Moon (GET /api/v1/apartments)',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 12),
-                DropdownButtonHideUnderline(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: const Color(0xFF94A3B8)),
-                    ),
-                    child: DropdownButton<int?>(
-                      value: _selectedFloor,
-                      hint: const Text('Tầng: Tất cả'),
-                      items: [
-                        const DropdownMenuItem<int?>(
-                          value: null,
-                          child: Text('Tầng: Tất cả'),
-                        ),
-                        ...floors.map(
-                          (f) => DropdownMenuItem<int?>(
-                            value: f,
-                            child: Text('Tầng $f'),
-                          ),
-                        ),
-                      ],
-                      onChanged: (v) => setState(() => _selectedFloor = v),
-                    ),
+                if (!_showMap)
+                  OutlinedButton.icon(
+                    onPressed: _loading ? null : _fetchApartments,
+                    icon: const Icon(Icons.refresh, size: 16),
+                    label: const Text('Làm mới'),
                   ),
-                ),
               ],
             ),
-          ),
-          const SizedBox(height: 16),
+            const SizedBox(height: 12),
+            TabBar(
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              labelColor: const Color(0xFF235AC6),
+              indicatorColor: const Color(0xFF235AC6),
+              dividerColor: const Color(0xFFD5DEEA),
+              onTap: (index) => setState(() => _showMap = index == 1),
+              tabs: const [
+                Tab(text: 'Danh sách căn hộ'),
+                Tab(text: 'Bản đồ vận hành'),
+              ],
+            ),
+            const SizedBox(height: 16),
+            if (_showMap)
+              Expanded(child: OperationMapView(apiClient: widget.apiClient))
+            else ...[
+              // Filter bar (A1)
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFCBD5E1)),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _searchCtrl,
+                        onChanged: (_) => setState(() {}),
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          prefixIcon: Icon(Icons.search, size: 18),
+                          hintText: 'Tìm theo mã căn (VD: A101)...',
+                          filled: true,
+                          fillColor: Colors.white,
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    DropdownButtonHideUnderline(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: const Color(0xFF94A3B8)),
+                        ),
+                        child: DropdownButton<int?>(
+                          value: _selectedFloor,
+                          hint: const Text('Tầng: Tất cả'),
+                          items: [
+                            const DropdownMenuItem<int?>(
+                              value: null,
+                              child: Text('Tầng: Tất cả'),
+                            ),
+                            ...floors.map(
+                              (f) => DropdownMenuItem<int?>(
+                                value: f,
+                                child: Text('Tầng $f'),
+                              ),
+                            ),
+                          ],
+                          onChanged: (v) => setState(() => _selectedFloor = v),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
 
-          Expanded(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : _error != null
+              Expanded(
+                child: _loading
+                    ? const Center(child: CircularProgressIndicator())
+                    : _error != null
                     ? _buildErrorView()
                     : _buildTable(filtered),
-          ),
-        ],
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -218,28 +247,38 @@ class _ApartmentsViewState extends State<ApartmentsView> {
               children: [
                 Expanded(
                   flex: 1,
-                  child:
-                      Text('ID', style: TextStyle(fontWeight: FontWeight.w600)),
+                  child: Text(
+                    'ID',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
                 ),
                 Expanded(
                   flex: 2,
-                  child: Text('Mã căn',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
+                  child: Text(
+                    'Mã căn',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
                 ),
                 Expanded(
                   flex: 2,
-                  child: Text('Tầng',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
+                  child: Text(
+                    'Tầng',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
                 ),
                 Expanded(
                   flex: 2,
-                  child: Text('Diện tích',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
+                  child: Text(
+                    'Diện tích',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
                 ),
                 Expanded(
                   flex: 2,
-                  child: Text('Thao tác',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
+                  child: Text(
+                    'Thao tác',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
                 ),
               ],
             ),
@@ -301,10 +340,7 @@ class _ApartmentsViewState extends State<ApartmentsView> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            _error!,
-            style: const TextStyle(color: Color(0xFFB91C1C)),
-          ),
+          Text(_error!, style: const TextStyle(color: Color(0xFFB91C1C))),
           const SizedBox(height: 12),
           OutlinedButton(
             onPressed: _fetchApartments,

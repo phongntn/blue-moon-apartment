@@ -4,6 +4,7 @@ import {
     checkOutController,
     createPassController,
     listAreasController,
+    listAreaSpacesController,
     listRegistrationsController,
     listSessionsController,
     registerVehicleController,
@@ -24,6 +25,7 @@ export function createParkingRouter(authService: AuthService) {
     router.post("/parking-registrations/:registrationId/monthly-passes", disableCaching, requireAuth, parseBody, createPassController);
 
     router.get("/parking-areas", disableCaching, requireAuth, listAreasController);
+    router.get("/parking-areas/:areaId/spaces", disableCaching, requireAuth, listAreaSpacesController);
     router.get("/parking-sessions", disableCaching, requireAuth, listSessionsController);
     router.post("/parking-sessions/check-in", disableCaching, requireAuth, parseBody, checkInController);
     router.post("/parking-sessions/:sessionId/check-out", disableCaching, requireAuth, checkOutController);

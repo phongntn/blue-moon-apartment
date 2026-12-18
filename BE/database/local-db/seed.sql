@@ -100,24 +100,4 @@ FROM facility f
 JOIN user_account u ON u.username = 'admin'
 WHERE NOT EXISTS (SELECT 1 FROM facility_status_history h WHERE h.facility_id = f.facility_id);
 
--- Gửi xe: loại vé, khu và ô đỗ mẫu. Khu ô tô chỉ có 2 chỗ để dễ thử trường hợp đầy.
-INSERT INTO ticket_type (ticket_code, ticket_name, vehicle_type, trip_fee)
-VALUES
-    ('MONTHLY', 'Vé tháng', NULL, NULL),
-    ('TRIP_CAR', 'Vé lượt ô tô', 'CAR', 30000),
-    ('TRIP_MOTORBIKE', 'Vé lượt xe máy', 'MOTORBIKE', 5000)
-ON CONFLICT (ticket_code) DO NOTHING;
-
-INSERT INTO parking_area (area_code, area_name, floor_label, capacity, allowed_vehicle_type)
-VALUES
-    ('B1-CAR', 'Hầm B1 - ô tô', 'B1', 2, 'CAR'),
-    ('B1-MOTO', 'Hầm B1 - xe máy', 'B1', 50, 'MOTORBIKE')
-ON CONFLICT (area_code) DO NOTHING;
-
-INSERT INTO parking_space (parking_area_id, space_code, allowed_vehicle_type, map_x, map_y)
-SELECT a.parking_area_id, fixture.space_code, 'CAR', fixture.map_x, fixture.map_y
-FROM (VALUES ('C01', 0, 0), ('C02', 5, 0)) AS fixture(space_code, map_x, map_y)
-JOIN parking_area a ON a.area_code = 'B1-CAR'
-ON CONFLICT (parking_area_id, space_code) DO NOTHING;
-
 COMMIT;

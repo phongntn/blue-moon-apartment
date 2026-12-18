@@ -1,5 +1,6 @@
 import express from "express";
 import { createAccountRouter } from "./routes/account.routes.ts";
+import { createAlertRouter } from "./routes/alert.routes.ts";
 import { createAnnouncementRouter } from "./routes/announcement.routes.ts";
 import { createApartmentRouter } from "./routes/apartment.routes.ts";
 import { getHealth } from "./controllers/health.controller.ts";
@@ -9,6 +10,7 @@ import { createFacilityRouter } from "./routes/facility.routes.ts";
 import { createFeeRouter } from "./routes/fee.routes.ts";
 import { createInvoiceRouter } from "./routes/invoice.routes.ts";
 import { createPaymentRouter } from "./routes/payment.routes.ts"; 
+import { createOperationMapRouter } from "./routes/operation-map.routes.ts";
 import { createParkingRouter } from "./routes/parking.routes.ts";
 import { createResidencyRouter } from "./routes/residency.routes.ts";
 import { createServiceRequestRouter } from "./routes/service-request.routes.ts";
@@ -32,6 +34,8 @@ export function createApp(signingKey: Uint8Array) {
     app.use("/api/v1", createAnnouncementRouter(authService));
     app.use("/api/v1", createFacilityRouter(authService));
     app.use("/api/v1", createParkingRouter(authService));
+    app.use("/api/v1", createOperationMapRouter(authService));
+    app.use("/api/v1", createAlertRouter(authService));
     app.use(handleRequestError);
 
     return app;

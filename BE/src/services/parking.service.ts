@@ -5,15 +5,17 @@ import {
     createRegistration,
     issuePass,
     listAreas,
+    listAreaSpaces,
     listRegistrations,
     listSessions,
     reviewRegistration,
 } from "../repositories/parking.repository.ts";
 import type { RegistrationRow, SessionRow } from "../repositories/parking.repository.ts";
-import { asObject, businessDate, formatDateOnly, parseDateOnly, parseId, parsePeriod, readText } from "../utils/inputs.ts";
+import {
+    asObject, businessDate, formatDateOnly, formatPeriod, parseDateOnly, parseId, parsePeriod, readText, vietnamMonthStart,
+} from "../utils/inputs.ts";
 import type { UserProfile } from "./auth.service.ts";
 
-const vehicleTypes = ["CAR", "MOTORBIKE"];
 const registrationStatuses = ["PENDING", "APPROVED", "REJECTED", "CANCELLED", "ENDED"];
 /** Guards run the gate; admins can step in. */
 const isGate = (user: UserProfile) => user.role === "ADMIN" || user.role === "GUARD";
@@ -79,7 +81,7 @@ export async function register(user: UserProfile, body: unknown) {
     const fields: FieldError[] = [];
     const apartmentId = parseId(input.apartmentId);
     const plate = normalizePlate(input.licensePlate);
-    const vehicleType = typeof input.vehicleType === "string" && vehicleTypes.includes(input.vehicleType) ? input.vehicleType : null;
+    const vehicleType = input.vehicleType === "CAR" ? "CAR" : null;
     const brand = input.brand === undefined || input.brand === null ? null : readText(input.brand, 100);
     const color = input.color === undefined || input.color === null ? null : readText(input.color, 50);
     const startDate = parseDateOnly(input.requestedStartDate);
@@ -93,7 +95,7 @@ export async function register(user: UserProfile, body: unknown) {
     else if (startDate < businessDate()) fields.push({ field: "requestedStartDate", reason: "BEFORE_TODAY" });
     if (fields.length > 0 || !apartmentId || !plate || !vehicleType || !startDate) return { kind: "invalid-input", fields } as const;
 
-    const result = await createRegistration({ accountId: BigInt(user.id), apartmentId, plate, vehicleType, brand, color, startDate });
+    const result = await createRegistration({ accountId: BigInt(user.id), apartmentId, plate, brand, color, startDate });
     return result.kind === "created" ? { kind: "created", data: registrationData(result.registration) } as const : result;
 }
 
@@ -103,7 +105,7 @@ export async function getRegistrations(user: UserProfile, query: Record<string, 
     if (status !== null && (typeof status !== "string" || !registrationStatuses.includes(status))) {
         return { kind: "invalid-input", fields: [{ field: "status", reason: "INVALID_VALUE" }] } as const;
     }
-    // Homeowners see the registrations they sent; admins see all.
+    // A transfer does not change who submitted an existing registration.
     const rows = await listRegistrations(user.role === "HOMEOWNER" ? BigInt(user.id) : null, status as string | null);
     return { kind: "ok", data: rows.map(registrationData) } as const;
 }
@@ -134,18 +136,18 @@ export async function createPass(user: UserProfile, rawId: unknown, body: unknow
     const period = parsePeriod(input?.period);
     if (!period) return { kind: "invalid-input", fields: [{ field: "period", reason: input?.period === undefined ? "REQUIRED" : "INVALID_FORMAT" }] } as const;
 
-    const month = formatDateOnly(period).slice(0, 7);
     const next = new Date(period);
     next.setUTCMonth(next.getUTCMonth() + 1);
-    const validFrom = new Date(`${month}-01T00:00:00+07:00`);
-    const validUntil = new Date(`${formatDateOnly(next).slice(0, 7)}-01T00:00:00+07:00`);
 
     const result = await issuePass({
         registrationId: id,
-        validFrom,
-        validUntil,
-        passNumber: `VT-${month.replace("-", "")}-${id.toString().padStart(6, "0")}`,
+        validFrom: vietnamMonthStart(period),
+        validUntil: vietnamMonthStart(next),
+        passNumber: `VT-${formatPeriod(period).replace("-", "")}-${id.toString().padStart(6, "0")}`,
     });
+    if (result.kind === "before-start-month") {
+        return { kind: "invalid-input", fields: [{ field: "period", reason: "BEFORE_REQUESTED_START_MONTH" }] } as const;
+    }
     if (result.kind !== "ok") return result;
     const data = registrationData(result.registration);
     return result.isNew ? { kind: "created", data } as const : { kind: "ok", data } as const;
@@ -172,6 +174,24 @@ export async function getAreas(user: UserProfile) {
     } as const;
 }
 
+export async function getAreaSpaces(user: UserProfile, rawAreaId: unknown) {
+    if (!isGate(user)) return { kind: "forbidden" } as const;
+    const areaId = parseId(rawAreaId);
+    const spaces = areaId === null ? null : await listAreaSpaces(areaId);
+    if (!spaces) return { kind: "map-area-not-found" } as const;
+    return {
+        kind: "ok",
+        data: spaces.map((space) => ({
+            code: space.space_code,
+            vehicleType: space.allowed_vehicle_type,
+            operationalStatus: space.operational_status,
+            occupancyStatus: space.occupancy_status,
+            mapX: space.map_x.toNumber(),
+            mapY: space.map_y.toNumber(),
+        })),
+    } as const;
+}
+
 export async function enter(user: UserProfile, body: unknown) {
     if (!isGate(user)) return { kind: "forbidden" } as const;
     const input = asObject(body);
@@ -180,17 +200,16 @@ export async function enter(user: UserProfile, body: unknown) {
     const fields: FieldError[] = [];
     const plate = normalizePlate(input.licensePlate);
     const areaId = parseId(input.areaId);
-    const vehicleType = input.vehicleType === undefined ? null
-        : typeof input.vehicleType === "string" && vehicleTypes.includes(input.vehicleType) ? input.vehicleType : "";
+    const vehicleType = input.vehicleType === "CAR" ? "CAR" : null;
     const spaceCode = input.spaceCode === undefined || input.spaceCode === null ? null : readText(input.spaceCode, 50);
 
     if (!plate) fields.push({ field: "licensePlate", reason: input.licensePlate === undefined ? "REQUIRED" : "INVALID_FORMAT" });
     if (!areaId) fields.push({ field: "areaId", reason: input.areaId === undefined ? "REQUIRED" : "INVALID_FORMAT" });
-    if (vehicleType === "") fields.push({ field: "vehicleType", reason: "INVALID_VALUE" });
+    if (input.vehicleType !== undefined && !vehicleType) fields.push({ field: "vehicleType", reason: "INVALID_VALUE" });
     if (input.spaceCode !== undefined && input.spaceCode !== null && !spaceCode) fields.push({ field: "spaceCode", reason: "INVALID_LENGTH" });
     if (fields.length > 0 || !plate || !areaId) return { kind: "invalid-input", fields } as const;
 
-    const result = await checkIn({ plate, vehicleType: vehicleType || null, areaId, spaceCode, actor: BigInt(user.id) });
+    const result = await checkIn({ plate, vehicleType, areaId, spaceCode, actor: BigInt(user.id) });
     return result.kind === "created" ? { kind: "created", data: sessionData(result.session) } as const : result;
 }
 

@@ -8,7 +8,8 @@ if (!connectionString) {
 }
 
 const adapter = new PrismaPg(
-    { connectionString, connectionTimeoutMillis: 2000 },
+    // The adapter binds UTC timestamps without offsets. Keep Vietnam month boundaries exact in PostgreSQL.
+    { connectionString, connectionTimeoutMillis: 2000, options: "-c timezone=UTC" },
     { schema: "blue_moon" },
 );
 
