@@ -77,7 +77,7 @@ class _CreateParkingRegistrationScreenState
       final created = await _parkingService.createRegistration(
         apartmentId: _selectedApartmentId!,
         licensePlate: _plateController.text,
-        requestedStartDate: _formatIsoDate(_startDate),
+        requestedStartDate: formatIsoDate(_startDate),
         brand: _brandController.text,
         color: _colorController.text,
       );
