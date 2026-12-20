@@ -1,8 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../../core/api_client.dart';
 import '../../core/auth_session.dart';
-import '../announcements/alert_models.dart';
-import '../announcements/announcement_models.dart';
 import '../announcements/announcements_tab.dart';
 import '../apartments/apartment_detail_screen.dart';
 import '../apartments/apartment_models.dart';
@@ -23,7 +21,8 @@ class ResidentHomeScreen extends StatefulWidget {
 
 class _ResidentHomeScreenState extends State<ResidentHomeScreen> {
   int _tabIndex = 0;
-  final List<bool> _initializedTabs = <bool>[true, false, false, false];
+  final List<bool> _initializedTabs = <bool>[true, true, false, false];
+  final _announcementsKey = GlobalKey<AnnouncementsTabState>();
   bool _loading = true;
   String? _loadError;
   List<ApartmentSummary> _apartments = const [];
@@ -36,7 +35,6 @@ class _ResidentHomeScreenState extends State<ResidentHomeScreen> {
   void initState() {
     super.initState();
     _fetchApartments();
-    _fetchUnreadAnnouncementCount();
     _fetchMeProfile();
   }
 
@@ -81,30 +79,6 @@ class _ResidentHomeScreenState extends State<ResidentHomeScreen> {
     }
   }
 
-  Future<void> _fetchUnreadAnnouncementCount() async {
-    var unreadAnnouncements = 0;
-    var unreadAlerts = 0;
-    try {
-      final res = await widget.apiClient.get('/announcements');
-      final rawList = (res['data'] as List<dynamic>?) ?? const [];
-      unreadAnnouncements = rawList
-          .map((e) => AnnouncementItem.fromJson(e as Map<String, dynamic>))
-          .where((a) => !a.isRead)
-          .length;
-    } catch (_) {}
-    try {
-      final res = await widget.apiClient.get('/alerts');
-      final rawList = (res['data'] as List<dynamic>?) ?? const [];
-      unreadAlerts = rawList
-          .map((e) => PaymentAlertItem.fromJson(e as Map<String, dynamic>))
-          .where((a) => !a.isRead)
-          .length;
-    } catch (_) {}
-    if (mounted) {
-      setState(() => _unreadAnnouncementCount = unreadAnnouncements + unreadAlerts);
-    }
-  }
-
   Future<void> _fetchApartments() async {
     setState(() {
       _loading = true;
@@ -133,9 +107,10 @@ class _ResidentHomeScreenState extends State<ResidentHomeScreen> {
   }
 
   Future<void> _refreshHome() {
+    final inbox = _announcementsKey.currentState;
     return Future.wait([
       _fetchApartments(),
-      _fetchUnreadAnnouncementCount(),
+      if (inbox != null) inbox.refresh(),
       _fetchMeProfile(),
     ]);
   }
@@ -263,16 +238,15 @@ class _ResidentHomeScreenState extends State<ResidentHomeScreen> {
           index: _tabIndex,
           children: [
             _buildHomeTab(user?.displayName ?? user?.username ?? 'Cư dân'),
-            _initializedTabs[1]
-                ? AnnouncementsTab(
-                    apiClient: widget.apiClient,
-                    onUnreadCountChanged: (count) {
-                      if (mounted && _unreadAnnouncementCount != count) {
-                        setState(() => _unreadAnnouncementCount = count);
-                      }
-                    },
-                  )
-                : const SizedBox.shrink(),
+            AnnouncementsTab(
+              key: _announcementsKey,
+              apiClient: widget.apiClient,
+              onUnreadCountChanged: (count) {
+                if (mounted && _unreadAnnouncementCount != count) {
+                  setState(() => _unreadAnnouncementCount = count);
+                }
+              },
+            ),
             _initializedTabs[2]
                 ? BillingTab(apiClient: widget.apiClient)
                 : const SizedBox.shrink(),

@@ -228,6 +228,8 @@ void main() {
   testWidgets('PaymentDetailScreen cancels a pending payment', (
     WidgetTester tester,
   ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 740));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     var cancelled = false;
     final mockClient = MockClient((request) async {
       if (request.method == 'GET' &&
@@ -272,7 +274,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Chờ xác nhận'), findsOneWidget);
-    await tester.tap(find.text('Hủy yêu cầu thanh toán'));
+    expect(tester.takeException(), isNull);
+    final cancel = find.text('Hủy yêu cầu thanh toán');
+    await tester.scrollUntilVisible(cancel, 180);
+    await tester.tap(cancel);
     await tester.pumpAndSettle();
 
     expect(find.text('Hủy yêu cầu thanh toán?'), findsOneWidget);
@@ -280,7 +285,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(cancelled, isTrue);
-    expect(find.text('Đã hủy'), findsOneWidget);
+    final cancelledStatus = find.text('Đã hủy');
+    await tester.scrollUntilVisible(cancelledStatus, -180);
+    expect(cancelledStatus, findsOneWidget);
     expect(find.text('Hủy yêu cầu thanh toán'), findsNothing);
   });
 

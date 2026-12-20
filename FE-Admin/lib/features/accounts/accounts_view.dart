@@ -67,6 +67,8 @@ class _AccountsViewState extends State<AccountsView> {
   List<HomeownerAccountRecord> _directoryAccounts = const [];
   int _directoryTotal = 0;
   int _page = 1;
+  int _requestedPage = 1;
+  int _directoryRequestId = 0;
   static const int _pageSize = 20;
 
   @override
@@ -88,45 +90,62 @@ class _AccountsViewState extends State<AccountsView> {
   }
 
   Future<void> _fetchDirectory({bool silent = false, int? targetPage}) async {
-    final nextPage = targetPage ?? _page;
+    final requestId = ++_directoryRequestId;
+    var nextPage = targetPage ?? _requestedPage;
+    _requestedPage = nextPage;
     setState(() {
       _searchingDirectory = true;
       if (!silent) _directoryError = null;
     });
 
     final params = <String, String>{
-      'page': '$nextPage',
       'pageSize': '$_pageSize',
     };
     if (_filterRole != null) params['role'] = _filterRole!;
     if (_filterStatus != null) params['status'] = _filterStatus!;
     final q = _searchQueryCtrl.text.trim();
     if (q.isNotEmpty) params['q'] = q;
-    final query = Uri(queryParameters: params).query;
-
     try {
-      final res = await widget.apiClient.get('/accounts?$query');
-      final raw = (res['data'] as List<dynamic>?) ?? const [];
-      final meta = res['meta'] as Map<String, dynamic>?;
-      if (!mounted) return;
-      setState(() {
-        _page = (meta?['page'] as num?)?.toInt() ?? nextPage;
-        _directoryAccounts = raw
-            .map(
-              (e) =>
-                  HomeownerAccountRecord.fromJson(e as Map<String, dynamic>),
-            )
-            .toList();
-        _directoryTotal = (meta?['total'] as num?)?.toInt() ?? raw.length;
-      });
+      while (true) {
+        params['page'] = '$nextPage';
+        final query = Uri(queryParameters: params).query;
+        final res = await widget.apiClient.get('/accounts?$query');
+        if (!mounted || requestId != _directoryRequestId) return;
+        final raw = (res['data'] as List<dynamic>?) ?? const [];
+        final meta = res['meta'] as Map<String, dynamic>?;
+        final total = (meta?['total'] as num?)?.toInt() ?? raw.length;
+        final lastPage = total == 0 ? 1 : (total + _pageSize - 1) ~/ _pageSize;
+        if (total > 0 && nextPage > lastPage) {
+          nextPage = lastPage;
+          _requestedPage = nextPage;
+          continue;
+        }
+        setState(() {
+          _page =
+              total == 0 ? 1 : (meta?['page'] as num?)?.toInt() ?? nextPage;
+          _requestedPage = _page;
+          _directoryAccounts = raw
+              .map(
+                (e) =>
+                    HomeownerAccountRecord.fromJson(e as Map<String, dynamic>),
+              )
+              .toList();
+          _directoryTotal = total;
+        });
+        break;
+      }
     } on ApiException catch (e) {
-      if (mounted && !silent) setState(() => _directoryError = e.message);
+      if (mounted && requestId == _directoryRequestId && !silent) {
+        setState(() => _directoryError = e.message);
+      }
     } catch (_) {
-      if (mounted && !silent) {
+      if (mounted && requestId == _directoryRequestId && !silent) {
         setState(() => _directoryError = 'Không thể tra cứu tài khoản.');
       }
     } finally {
-      if (mounted) setState(() => _searchingDirectory = false);
+      if (mounted && requestId == _directoryRequestId) {
+        setState(() => _searchingDirectory = false);
+      }
     }
   }
 
@@ -239,20 +258,14 @@ class _AccountsViewState extends State<AccountsView> {
       if (!mounted) return;
       setState(() {
         _upsertSessionAccount(updated);
-        final dirIdx =
-            _directoryAccounts.indexWhere((a) => a.id == updated.id);
-        if (dirIdx >= 0) {
-          _directoryAccounts = List<HomeownerAccountRecord>.from(
-            _directoryAccounts,
-          )..[dirIdx] = updated;
-        }
         _lockSuccess =
             'Tài khoản #${updated.id} (${updated.username}) đang ở trạng thái ${updated.status}.';
         _lockIdCtrl.clear();
       });
+      await _fetchDirectory();
     } on ApiException catch (e) {
       if (!mounted) return;
-      setState(() => _lockError = _mapLockError(e));
+      setState(() => _lockError = _mapLockError(e, isLock: isLock));
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -264,12 +277,13 @@ class _AccountsViewState extends State<AccountsView> {
     }
   }
 
-  String _mapLockError(ApiException e) {
+  String _mapLockError(ApiException e, {required bool isLock}) {
     switch (e.code) {
       case 'ACCOUNT_NOT_FOUND':
         return 'Không tìm thấy tài khoản Chủ nhà (HOMEOWNER) với ID này.';
       case 'ACCOUNT_STATUS_CONFLICT':
-        return 'Tài khoản đang ở trạng thái INACTIVE, không thể khóa.';
+        final action = isLock ? 'khóa' : 'mở khóa';
+        return 'Tài khoản đang ở trạng thái INACTIVE, không thể $action.';
       default:
         return e.message;
     }

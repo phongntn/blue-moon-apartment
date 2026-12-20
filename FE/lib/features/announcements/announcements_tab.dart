@@ -18,10 +18,10 @@ class AnnouncementsTab extends StatefulWidget {
   });
 
   @override
-  State<AnnouncementsTab> createState() => _AnnouncementsTabState();
+  State<AnnouncementsTab> createState() => AnnouncementsTabState();
 }
 
-class _AnnouncementsTabState extends State<AnnouncementsTab> {
+class AnnouncementsTabState extends State<AnnouncementsTab> {
   int _sectionIndex = 0; // 0 = Thông báo BQL, 1 = Nhắc hạn thanh toán
   bool _loading = true;
   bool _onlyUnread = false;
@@ -29,13 +29,14 @@ class _AnnouncementsTabState extends State<AnnouncementsTab> {
   List<AnnouncementItem> _announcements = const [];
 
   bool _loadingAlerts = true;
+  bool _openingAlert = false;
   String? _alertsError;
   List<PaymentAlertItem> _alerts = const [];
 
   @override
   void initState() {
     super.initState();
-    _fetchAll();
+    refresh();
   }
 
   int get _unreadCount =>
@@ -46,7 +47,7 @@ class _AnnouncementsTabState extends State<AnnouncementsTab> {
     widget.onUnreadCountChanged?.call(_unreadCount);
   }
 
-  Future<void> _fetchAll() {
+  Future<void> refresh() {
     return Future.wait([_fetchAnnouncements(), _fetchAlerts()]);
   }
 
@@ -68,7 +69,7 @@ class _AnnouncementsTabState extends State<AnnouncementsTab> {
     } on ApiException catch (e) {
       if (mounted) {
         setState(() {
-          _alertsError = e.statusCode == 404 ? null : e.message;
+          _alertsError = e.message;
         });
       }
     } catch (_) {
@@ -83,39 +84,53 @@ class _AnnouncementsTabState extends State<AnnouncementsTab> {
   }
 
   Future<void> _openAlert(PaymentAlertItem alert) async {
-    if (!alert.isRead) {
-      try {
-        final res = await widget.apiClient.patch(
-          '/alerts/${alert.id}/receipt',
-          body: {'read': true},
-        );
-        final data = res['data'] as Map<String, dynamic>?;
-        final readAt = DateTime.tryParse(data?['readAt']?.toString() ?? '') ??
-            DateTime.now();
-        if (mounted) {
+    if (_openingAlert) return;
+    _openingAlert = true;
+    try {
+      if (!alert.isRead) {
+        try {
+          final res = await widget.apiClient.patch(
+            '/alerts/${alert.id}/receipt',
+            body: {'read': true},
+          );
+          final data = res['data'] as Map<String, dynamic>;
+          final readAt = DateTime.parse(data['readAt'] as String);
+          if (!mounted) return;
           setState(() {
             _alerts = _alerts
                 .map((a) => a.id == alert.id ? a.copyWith(readAt: readAt) : a)
                 .toList();
           });
           _notifyUnreadCount();
+        } on ApiException catch (e) {
+          if (!mounted) return;
+          if (e.statusCode == 404) {
+            setState(() {
+              _alerts = _alerts.where((a) => a.id != alert.id).toList();
+            });
+            _notifyUnreadCount();
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Lời nhắc này không còn khả dụng.')),
+            );
+            return;
+          }
+        } catch (_) {
+          // Vẫn cho phép mở hóa đơn. Chỉ cập nhật đã đọc khi có xác nhận từ BE.
         }
-      } catch (_) {
-        // Không chặn mở hóa đơn nếu đánh dấu đã đọc lỗi tạm thời.
       }
-    }
 
-    if (!mounted) return;
-    final changed = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (_) => InvoiceDetailScreen(
-          apiClient: widget.apiClient,
-          invoiceId: alert.invoiceId,
+      if (!mounted) return;
+      await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          builder: (_) => InvoiceDetailScreen(
+            apiClient: widget.apiClient,
+            invoiceId: alert.invoiceId,
+          ),
         ),
-      ),
-    );
-    if (changed == true && mounted) {
-      _fetchAlerts();
+      );
+      if (mounted) await _fetchAlerts();
+    } finally {
+      _openingAlert = false;
     }
   }
 
@@ -177,7 +192,7 @@ class _AnnouncementsTabState extends State<AnnouncementsTab> {
         : _announcements;
 
     return RefreshIndicator(
-      onRefresh: _fetchAll,
+      onRefresh: refresh,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
@@ -206,7 +221,7 @@ class _AnnouncementsTabState extends State<AnnouncementsTab> {
               ),
               IconButton(
                 tooltip: 'Làm mới',
-                onPressed: (_loading || _loadingAlerts) ? null : _fetchAll,
+                onPressed: (_loading || _loadingAlerts) ? null : refresh,
                 icon: const Icon(Icons.refresh, color: Color(0xFF263852)),
               ),
             ],
@@ -349,25 +364,30 @@ class _AnnouncementsTabState extends State<AnnouncementsTab> {
             children: [
               Row(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFEF3C7),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: const Text(
-                      'Nhắc hạn hóa đơn',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFFB45309),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFEF3C7),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: const Text(
+                          'Nhắc hạn hóa đơn',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFFB45309),
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                  const Spacer(),
+                  const SizedBox(width: 8),
                   if (unread)
                     const Text(
                       'Chưa đọc',
@@ -411,15 +431,17 @@ class _AnnouncementsTabState extends State<AnnouncementsTab> {
                     color: Color(0xFF64748B),
                   ),
                   const SizedBox(width: 4),
-                  Text(
-                    'Hạn TT: ${formatDateString(alert.dueDate)} · '
-                    'Gửi: ${formatDateTime(alert.deliveredAt)}',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: Color(0xFF64748B),
+                  Expanded(
+                    child: Text(
+                      'Hạn TT: ${formatDateString(alert.dueDate)} · '
+                      'Gửi: ${formatDateTime(alert.deliveredAt)}',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFF64748B),
+                      ),
                     ),
                   ),
-                  const Spacer(),
+                  const SizedBox(width: 4),
                   const Icon(
                     Icons.chevron_right,
                     size: 18,
@@ -435,14 +457,14 @@ class _AnnouncementsTabState extends State<AnnouncementsTab> {
   }
 
   Widget _buildFilterBar() {
-    return Row(
+    return Wrap(
+      spacing: 8,
       children: [
         ChoiceChip(
           label: Text('Tất cả (${_announcements.length})'),
           selected: !_onlyUnread,
           onSelected: (_) => setState(() => _onlyUnread = false),
         ),
-        const SizedBox(width: 8),
         ChoiceChip(
           label: Text('Chưa đọc ($_unreadCount)'),
           selected: _onlyUnread,
@@ -475,8 +497,10 @@ class _AnnouncementsTabState extends State<AnnouncementsTab> {
               Row(
                 children: [
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
                     decoration: BoxDecoration(
                       color: const Color(0xFFE2E8F0),
                       borderRadius: BorderRadius.circular(6),

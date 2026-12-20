@@ -223,13 +223,16 @@ class _PaymentDetailScreenState extends State<PaymentDetailScreen> {
           Row(
             children: [
               BillingStatusBadge(style: style),
-              const Spacer(),
-              Text(
-                paymentMethodLabel(payment.method),
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: Color(0xFF64748B),
-                  fontWeight: FontWeight.w500,
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  paymentMethodLabel(payment.method),
+                  textAlign: TextAlign.end,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Color(0xFF64748B),
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
             ],

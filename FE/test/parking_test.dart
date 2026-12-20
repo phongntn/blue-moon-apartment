@@ -214,7 +214,7 @@ void main() {
 
       expect(submittedPayload?['licensePlate'], '30a-888.99');
       expect(submittedPayload?['vehicleType'], 'CAR');
-      expect(find.text('30A88899'), findsOneWidget);
+      expect(find.text('30A88899 · Căn A101'), findsOneWidget);
       expect(find.text('Chờ duyệt'), findsOneWidget);
     },
   );

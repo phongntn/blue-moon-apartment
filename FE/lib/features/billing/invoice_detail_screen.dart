@@ -214,13 +214,16 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
           Row(
             children: [
               BillingStatusBadge(style: style),
-              const Spacer(),
-              Text(
-                formatPeriodLabel(d.period),
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF263852),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  formatPeriodLabel(d.period),
+                  textAlign: TextAlign.end,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF263852),
+                  ),
                 ),
               ),
             ],

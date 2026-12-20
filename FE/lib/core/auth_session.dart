@@ -40,6 +40,7 @@ class AuthSession {
   String? accessToken;
   String? refreshToken;
   AuthUser? user;
+  Future<void> _pendingWrite = Future<void>.value();
 
   bool get isLoggedIn =>
       accessToken != null &&
@@ -77,13 +78,12 @@ class AuthSession {
     required String token,
     String? refresh,
     required AuthUser currentUser,
-  }) async {
+  }) {
     accessToken = token;
     refreshToken = refresh;
     user = currentUser;
 
-    try {
-      final prefs = await SharedPreferences.getInstance();
+    return _persist((prefs) async {
       await prefs.setString(_kAccessToken, token);
       if (refresh != null && refresh.isNotEmpty) {
         await prefs.setString(_kRefreshToken, refresh);
@@ -91,23 +91,30 @@ class AuthSession {
         await prefs.remove(_kRefreshToken);
       }
       await prefs.setString(_kUserJson, jsonEncode(currentUser.toJson()));
-    } catch (_) {
-      // Fallback giữ session trên bộ nhớ (in-memory) nếu SharedPreferences chưa được khởi tạo (VD: môi trường test).
-    }
+    });
   }
 
-  Future<void> clear() async {
+  Future<void> clear() {
     accessToken = null;
     refreshToken = null;
     user = null;
 
-    try {
-      final prefs = await SharedPreferences.getInstance();
+    return _persist((prefs) async {
       await prefs.remove(_kAccessToken);
       await prefs.remove(_kRefreshToken);
       await prefs.remove(_kUserJson);
-    } catch (_) {
-      // Bỏ qua lỗi plugin trong môi trường test.
-    }
+    });
+  }
+
+  Future<void> _persist(Future<void> Function(SharedPreferences) write) {
+    // Giữ thứ tự lưu phiên khi refresh, logout và login xảy ra liên tiếp.
+    _pendingWrite = _pendingWrite.then((_) async {
+      try {
+        await write(await SharedPreferences.getInstance());
+      } catch (_) {
+        // Phiên trong bộ nhớ vẫn hoạt động nếu plugin lưu trữ gặp lỗi.
+      }
+    });
+    return _pendingWrite;
   }
 }

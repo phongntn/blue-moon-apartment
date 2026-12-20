@@ -309,16 +309,25 @@ class _FeeAndMeterScreenState extends State<FeeAndMeterScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Chỉ số cũ: ${formatDecimalDisplay(item.previousIndex)}',
-                style: const TextStyle(fontSize: 12, color: Color(0xFF475569)),
+              Expanded(
+                child: Text(
+                  'Chỉ số cũ: ${formatDecimalDisplay(item.previousIndex)}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Color(0xFF475569),
+                  ),
+                ),
               ),
-              Text(
-                'Chỉ số mới: ${formatDecimalDisplay(item.currentIndex)}',
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF1E293B),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Chỉ số mới: ${formatDecimalDisplay(item.currentIndex)}',
+                  textAlign: TextAlign.end,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF1E293B),
+                  ),
                 ),
               ),
             ],
@@ -328,16 +337,22 @@ class _FeeAndMeterScreenState extends State<FeeAndMeterScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
-                  'Thành tiền tạm tính:',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                const Expanded(
+                  child: Text(
+                    'Thành tiền tạm tính:',
+                    style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                  ),
                 ),
-                Text(
-                  formatVnd(estimated),
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF15803D),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    formatVnd(estimated),
+                    textAlign: TextAlign.end,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF15803D),
+                    ),
                   ),
                 ),
               ],

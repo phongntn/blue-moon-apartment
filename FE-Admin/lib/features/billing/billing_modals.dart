@@ -712,6 +712,11 @@ class _CreatePaymentModalState extends State<CreatePaymentModal> {
                   validator: (v) {
                     final n = int.tryParse(v?.trim() ?? '');
                     if (n == null || n <= 0) return 'Nhập số tiền nguyên dương.';
+                    final maxPayable =
+                        int.tryParse(widget.invoice.payableAmount) ?? 0;
+                    if (n > maxPayable) {
+                      return 'Số tiền vượt mức còn có thể thu ($maxPayable đ).';
+                    }
                     return null;
                   },
                 ),
