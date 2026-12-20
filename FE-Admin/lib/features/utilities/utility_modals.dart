@@ -40,6 +40,10 @@ String describeFieldReason(String reason) {
       return 'Chỉ số mới không được vượt quá chỉ số của kỳ kế tiếp.';
     case 'NOT_FIRST_DAY_OF_MONTH':
       return 'Ngày bắt đầu áp dụng phải là ngày mùng 1 của tháng (YYYY-MM-01).';
+    case 'REQUIRED_FOR_FIRST_RATE':
+      return 'Cần nhập đơn vị tính khi tạo đơn giá đầu tiên.';
+    case 'DIFFERENT_FROM_CURRENT_RATE':
+      return 'Đơn vị tính phải khớp với đơn giá hiện tại.';
     case 'NOT_AFTER_CURRENT_RATE':
       return 'Ngày áp dụng phải sau ngày bắt đầu của đơn giá hiện tại.';
     case 'PERIOD_ALREADY_INVOICED':

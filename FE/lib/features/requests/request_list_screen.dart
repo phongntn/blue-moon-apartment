@@ -35,6 +35,7 @@ class _RequestListScreenState extends State<RequestListScreen> {
     ('NEW', 'Mới gửi'),
     ('IN_PROGRESS', 'Đang xử lý'),
     ('RESOLVED', 'Đã giải quyết'),
+    ('REJECTED', 'Từ chối'),
     ('CANCELLED', 'Đã hủy'),
   ];
 

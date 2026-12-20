@@ -550,8 +550,8 @@ class _InvoiceDetailModalState extends State<InvoiceDetailModal> {
                         ),
                         const Divider(height: 22),
                         Text(
-                          'Tổng tiền: ${d.totalAmount} đ · Đã thu: ${d.paidAmount} đ · Đang giữ (PENDING): ${d.pendingAmount} đ\n'
-                          'Còn nợ: ${d.outstandingAmount} đ · Có thể lập phiếu mới: ${d.payableAmount} đ',
+                          'Tổng tiền: ${d.totalAmount} đ · Đã thu: ${d.paidAmount} đ\n'
+                          'Công nợ còn lại: ${d.outstandingAmount} đ · Chờ xác nhận: ${d.pendingAmount} đ · Có thể thu ngay: ${d.payableAmount} đ',
                           style: const TextStyle(
                             fontSize: 13,
                             height: 1.5,
@@ -671,7 +671,7 @@ class _CreatePaymentModalState extends State<CreatePaymentModal> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Số tiền tối đa có thể thu: ${widget.invoice.payableAmount} đ',
+                  'Có thể thu ngay: ${widget.invoice.payableAmount} đ',
                   style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                 ),
                 const SizedBox(height: 14),
@@ -1301,7 +1301,7 @@ class _CreateMultiPaymentModalState extends State<CreateMultiPaymentModal> {
                                       ),
                                     ),
                                     Text(
-                                      'Kỳ ${inv.period} · Tối đa: ${inv.payableAmount} đ',
+                                      'Kỳ ${inv.period} · Có thể thu ngay: ${inv.payableAmount} đ',
                                       style: const TextStyle(
                                         fontSize: 11,
                                         color: Color(0xFF64748B),

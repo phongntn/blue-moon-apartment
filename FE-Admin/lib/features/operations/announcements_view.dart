@@ -13,6 +13,7 @@ class AnnouncementsView extends StatefulWidget {
 
 class _AnnouncementsViewState extends State<AnnouncementsView> {
   bool _loading = true;
+  bool _updatingPublication = false;
   String? _error;
   String? _filterStatus;
 
@@ -95,29 +96,32 @@ class _AnnouncementsViewState extends State<AnnouncementsView> {
     if (saved == true && mounted) _fetchAnnouncements();
   }
 
-  Future<void> _publish(AnnouncementItem item) async {
+  Future<void> _updatePublication(
+    AnnouncementItem item, {
+    required bool publish,
+  }) async {
+    if (_updatingPublication) return;
+    setState(() => _updatingPublication = true);
+    final action = publish ? 'publish' : 'archive';
     try {
-      await widget.apiClient
-          .post('/announcements/${item.id}/publish', body: {});
-      if (mounted) _fetchAnnouncements();
+      await widget.apiClient.post('/announcements/${item.id}/$action', body: {});
+      if (mounted) await _fetchAnnouncements();
     } on ApiException catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(e.message)));
       }
-    }
-  }
-
-  Future<void> _archive(AnnouncementItem item) async {
-    try {
-      await widget.apiClient
-          .post('/announcements/${item.id}/archive', body: {});
-      if (mounted) _fetchAnnouncements();
-    } on ApiException catch (e) {
+    } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.message)));
+        final label = publish ? 'đăng' : 'lưu trữ';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Không thể $label thông báo. Vui lòng thử lại.'),
+          ),
+        );
       }
+    } finally {
+      if (mounted) setState(() => _updatingPublication = false);
     }
   }
 
@@ -287,12 +291,16 @@ class _AnnouncementsViewState extends State<AnnouncementsView> {
                                       children: [
                                         if (item.status == 'DRAFT') ...[
                                           OutlinedButton(
-                                            onPressed: () =>
-                                                _openEditor(draft: item),
+                                            onPressed: _updatingPublication
+                                                ? null
+                                                : () => _openEditor(draft: item),
                                             child: const Text('Sửa nháp'),
                                           ),
                                           FilledButton(
-                                            onPressed: () => _publish(item),
+                                            onPressed: _updatingPublication
+                                                ? null
+                                                : () => _updatePublication(
+                                                    item, publish: true),
                                             style: FilledButton.styleFrom(
                                               backgroundColor:
                                                   const Color(0xFF15803D),
@@ -302,7 +310,10 @@ class _AnnouncementsViewState extends State<AnnouncementsView> {
                                         ],
                                         if (item.status != 'ARCHIVED')
                                           TextButton(
-                                            onPressed: () => _archive(item),
+                                            onPressed: _updatingPublication
+                                                ? null
+                                                : () => _updatePublication(
+                                                    item, publish: false),
                                             child: const Text('Lưu trữ'),
                                           ),
                                       ],

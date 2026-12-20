@@ -17,6 +17,7 @@ Map<String, dynamic> _invoiceJson({
   String paymentStatus = 'UNPAID',
   String totalAmount = '1500000',
   String paidAmount = '0',
+  String? outstandingAmount,
   String pendingAmount = '0',
   String payableAmount = '1500000',
 }) {
@@ -32,7 +33,7 @@ Map<String, dynamic> _invoiceJson({
     'dueDate': '2026-12-15',
     'totalAmount': totalAmount,
     'paidAmount': paidAmount,
-    'outstandingAmount': payableAmount,
+    'outstandingAmount': outstandingAmount ?? payableAmount,
     'pendingAmount': pendingAmount,
     'payableAmount': payableAmount,
     'paymentStatus': paymentStatus,
@@ -93,6 +94,60 @@ Future<ApiClient> _loggedInClient(MockClient mockClient) async {
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+  });
+
+  testWidgets('Pending payment is included in debt but excluded from payable', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(430, 930));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final invoice = _invoiceJson(
+      id: '101',
+      invoiceNumber: 'HD-202612-A101',
+      totalAmount: '9000000',
+      paidAmount: '1000000',
+      outstandingAmount: '8000000',
+      pendingAmount: '3000000',
+      payableAmount: '5000000',
+    );
+    final api = await _loggedInClient(
+      MockClient((request) async {
+        final data = switch (request.url.path) {
+          '/api/v1/invoices' => [invoice],
+          '/api/v1/invoices/101' => {...invoice, 'lines': []},
+          '/api/v1/payments' => [],
+          _ => throw StateError('Unexpected URL ${request.url}'),
+        };
+        return http.Response(
+          jsonEncode({'data': data}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: BillingTab(apiClient: api)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Công nợ còn lại: 8.000.000 đ'), findsOneWidget);
+    expect(find.text('Chờ xác nhận: 3.000.000 đ'), findsWidgets);
+    expect(find.text('Có thể thanh toán ngay: 5.000.000 đ'), findsWidgets);
+
+    await tester.tap(find.text('HD-202612-A101'));
+    await tester.pumpAndSettle();
+    for (final (label, amount) in const [
+      ('Công nợ còn lại', '8.000.000 đ'),
+      ('Chờ xác nhận', '3.000.000 đ'),
+      ('Có thể thanh toán ngay', '5.000.000 đ'),
+    ]) {
+      final row = find.widgetWithText(Row, label).first;
+      expect(
+        find.descendant(of: row, matching: find.text(amount)),
+        findsOneWidget,
+      );
+    }
   });
 
   testWidgets(
@@ -204,6 +259,7 @@ void main() {
 
       expect(find.text('Chi tiết các khoản phí'), findsOneWidget);
       expect(find.text('Phí quản lý'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Tiền điện'), 120);
       expect(find.text('Tiền điện'), findsOneWidget);
       expect(find.text('Thanh toán 1.500.000 đ'), findsOneWidget);
 

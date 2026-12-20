@@ -273,12 +273,22 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
             amount: d.paidAmount,
             valueColor: const Color(0xFF047857),
           ),
+          const SizedBox(height: 8),
+          _AmountRow(label: 'Công nợ còn lại', amount: d.outstandingAmount),
           if (d.pendingAmount > 0) ...[
             const SizedBox(height: 8),
             _AmountRow(
-              label: 'Đang chờ BQL xác nhận',
+              label: 'Chờ xác nhận',
               amount: d.pendingAmount,
               valueColor: const Color(0xFF1D4ED8),
+            ),
+            const SizedBox(height: 4),
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Khoản chờ xác nhận vẫn nằm trong công nợ.',
+                style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+              ),
             ),
           ],
           const Padding(

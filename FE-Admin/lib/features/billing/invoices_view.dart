@@ -389,7 +389,7 @@ class _InvoicesViewState extends State<InvoicesView> {
                 ),
                 Expanded(
                   flex: 2,
-                  child: Text('Còn nợ',
+                  child: Text('Công nợ còn lại',
                       style: TextStyle(fontWeight: FontWeight.w600)),
                 ),
                 Expanded(
