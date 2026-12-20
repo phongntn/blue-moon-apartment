@@ -39,12 +39,12 @@ class AnnouncementsTabState extends State<AnnouncementsTab> {
     refresh();
   }
 
-  int get _unreadCount =>
-      _announcements.where((a) => !a.isRead).length +
-      _alerts.where((a) => !a.isRead).length;
+  int get _unreadAnnouncements => _announcements.where((a) => !a.isRead).length;
 
   void _notifyUnreadCount() {
-    widget.onUnreadCountChanged?.call(_unreadCount);
+    widget.onUnreadCountChanged?.call(
+      _unreadAnnouncements + _alerts.where((a) => !a.isRead).length,
+    );
   }
 
   Future<void> refresh() {
@@ -466,7 +466,7 @@ class AnnouncementsTabState extends State<AnnouncementsTab> {
           onSelected: (_) => setState(() => _onlyUnread = false),
         ),
         ChoiceChip(
-          label: Text('Chưa đọc ($_unreadCount)'),
+          label: Text('Chưa đọc ($_unreadAnnouncements)'),
           selected: _onlyUnread,
           onSelected: (_) => setState(() => _onlyUnread = true),
         ),

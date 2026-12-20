@@ -20,6 +20,8 @@ class ResidentHomeScreen extends StatefulWidget {
 }
 
 class _ResidentHomeScreenState extends State<ResidentHomeScreen> {
+  static const _apartmentPreviewLimit = 3;
+
   int _tabIndex = 0;
   final List<bool> _initializedTabs = <bool>[true, true, false, false];
   final _announcementsKey = GlobalKey<AnnouncementsTabState>();
@@ -143,6 +145,10 @@ class _ResidentHomeScreenState extends State<ResidentHomeScreen> {
       return;
     }
 
+    await _openApartmentPicker('Chọn căn hộ để xem nhân khẩu');
+  }
+
+  Future<void> _openApartmentPicker(String title) async {
     final selected = await showModalBottomSheet<ApartmentSummary>(
       context: context,
       backgroundColor: Colors.white,
@@ -156,29 +162,43 @@ class _ResidentHomeScreenState extends State<ResidentHomeScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Chọn căn hộ để xem nhân khẩu',
-                style: TextStyle(
+              Text(
+                title,
+                style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
                   color: Color(0xFF1E293B),
                 ),
               ),
               const SizedBox(height: 8),
-              ..._apartments.map(
-                (apt) => ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const CircleAvatar(
-                    backgroundColor: Color(0xFFE2E8F0),
-                    child: Icon(Icons.home_outlined, color: Color(0xFF263852)),
-                  ),
-                  title: Text(
-                    'Căn ${apt.apartmentNumber}',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: Text('Tầng ${apt.floorNumber} · ${apt.area} m²'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(ctx).pop(apt),
+              Flexible(
+                child: ListView.builder(
+                  padding: EdgeInsets.zero,
+                  primary: false,
+                  shrinkWrap: true,
+                  itemCount: _apartments.length,
+                  itemBuilder: (_, index) {
+                    final apt = _apartments[index];
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const CircleAvatar(
+                        backgroundColor: Color(0xFFE2E8F0),
+                        child: Icon(
+                          Icons.home_outlined,
+                          color: Color(0xFF263852),
+                        ),
+                      ),
+                      title: Text(
+                        'Căn ${apt.apartmentNumber}',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        'Tầng ${apt.floorNumber} · ${apt.area} m²',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(ctx).pop(apt),
+                    );
+                  },
                 ),
               ),
             ],
@@ -358,8 +378,14 @@ class _ResidentHomeScreenState extends State<ResidentHomeScreen> {
             _buildErrorCard()
           else if (_apartments.isEmpty)
             _buildEmptyStateCard()
-          else
-            ..._apartments.map(_buildApartmentCard),
+          else ...[
+            ..._apartments.take(_apartmentPreviewLimit).map(_buildApartmentCard),
+            if (_apartments.length > _apartmentPreviewLimit)
+              OutlinedButton(
+                onPressed: () => _openApartmentPicker('Căn hộ được gán'),
+                child: Text('Xem tất cả ${_apartments.length} căn hộ'),
+              ),
+          ],
 
           const SizedBox(height: 22),
           const Text(

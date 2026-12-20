@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -31,6 +32,11 @@ void main() {
   testWidgets(
     'ApartmentDetailScreen loads and renders apartment status history tab',
     (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 740));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final scopes = <String?>[];
       final mockClient = MockClient((request) async {
         final path = request.url.path;
 
@@ -54,6 +60,7 @@ void main() {
 
         if (request.method == 'GET' &&
             path.endsWith('/apartments/1/residencies')) {
+          scopes.add(request.url.queryParameters['scope']);
           return http.Response(
             jsonEncode({'data': []}),
             200,
@@ -93,6 +100,14 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+
+      final historyTab = find.text('Lịch sử cư trú');
+      final paragraph = tester.renderObject<RenderParagraph>(historyTab);
+      expect(paragraph.didExceedMaxLines, isFalse);
+      await tester.tap(historyTab);
+      await tester.pumpAndSettle();
+      expect(scopes, ['current', 'all']);
+      expect(tester.takeException(), isNull);
 
       expect(find.text('Trạng thái'), findsOneWidget);
       await tester.tap(find.text('Trạng thái'));

@@ -20,19 +20,22 @@ class SegmentedTabBar extends StatelessWidget {
         color: const Color(0xFFE2E8F0),
         borderRadius: BorderRadius.circular(10),
       ),
-      child: Row(
-        children: [
-          for (var i = 0; i < labels.length; i++) ...[
-            if (i > 0) const SizedBox(width: 6),
-            Expanded(
-              child: _SegmentButton(
-                label: labels[i],
-                active: selectedIndex == i,
-                onTap: () => onChanged(i),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < labels.length; i++) ...[
+              if (i > 0) const SizedBox(width: 6),
+              Expanded(
+                child: _SegmentButton(
+                  label: labels[i],
+                  active: selectedIndex == i,
+                  onTap: () => onChanged(i),
+                ),
               ),
-            ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -54,6 +57,7 @@ class _SegmentButton extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
+        alignment: Alignment.center,
         padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
         decoration: BoxDecoration(
           color: active ? Colors.white : Colors.transparent,
@@ -62,8 +66,6 @@ class _SegmentButton extends StatelessWidget {
         child: Text(
           label,
           textAlign: TextAlign.center,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontSize: 12,
             fontWeight: active ? FontWeight.w600 : FontWeight.w500,
