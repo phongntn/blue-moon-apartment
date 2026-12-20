@@ -14,6 +14,7 @@ class DebtPaymentsView extends StatefulWidget {
 class _DebtPaymentsViewState extends State<DebtPaymentsView> {
   bool _showDebtInvoicesTab = false;
   bool _loading = true;
+  bool _cancelling = false;
   String? _error;
 
   String? _filterPaymentStatus;
@@ -107,16 +108,26 @@ class _DebtPaymentsViewState extends State<DebtPaymentsView> {
         ],
       ),
     );
-    if (ok != true || !mounted) return;
+    if (ok != true || !mounted || _cancelling) return;
 
+    setState(() => _cancelling = true);
     try {
       await widget.apiClient.post('/payments/${p.id}/cancel', body: {});
-      if (mounted) _loadAll();
+      if (mounted) await _loadAll();
     } on ApiException catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(e.message)),
       );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Không thể hủy giao dịch. Vui lòng thử lại.'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _cancelling = false);
     }
   }
 
@@ -183,6 +194,10 @@ class _DebtPaymentsViewState extends State<DebtPaymentsView> {
       0,
       (sum, i) => sum + (int.tryParse(i.pendingAmount) ?? 0),
     );
+    final totalPayable = payableInvoices.fold<int>(
+      0,
+      (sum, i) => sum + int.parse(i.payableAmount),
+    );
 
     return Padding(
       padding: const EdgeInsets.all(28),
@@ -208,7 +223,7 @@ class _DebtPaymentsViewState extends State<DebtPaymentsView> {
                   ),
                   SizedBox(height: 4),
                   Text(
-                    'Đối soát giao dịch chờ xác nhận (PENDING) và theo dõi công nợ hóa đơn.',
+                    'Khoản chờ xác nhận vẫn nằm trong công nợ. Có thể thu ngay là phần chưa bị giữ.',
                     style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                   ),
                 ],
@@ -244,7 +259,7 @@ class _DebtPaymentsViewState extends State<DebtPaymentsView> {
               const SizedBox(width: 14),
               Expanded(
                 child: _SummaryCard(
-                  label: 'Tổng công nợ (outstanding)',
+                  label: 'Công nợ còn lại',
                   value: '$totalOutstanding đ',
                   highlightColor: const Color(0xFFB91C1C),
                 ),
@@ -252,9 +267,16 @@ class _DebtPaymentsViewState extends State<DebtPaymentsView> {
               const SizedBox(width: 14),
               Expanded(
                 child: _SummaryCard(
-                  label: 'Đang giữ chờ duyệt (pending)',
+                  label: 'Chờ xác nhận',
                   value: '$totalPending đ',
                   highlightColor: const Color(0xFFD97706),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: _SummaryCard(
+                  label: 'Có thể thu ngay',
+                  value: '$totalPayable đ',
                 ),
               ),
             ],
@@ -289,7 +311,7 @@ class _DebtPaymentsViewState extends State<DebtPaymentsView> {
                       items: const [
                         DropdownMenuItem(value: null, child: Text('Tất cả')),
                         DropdownMenuItem(
-                            value: 'PENDING', child: Text('PENDING (Chờ duyệt)')),
+                            value: 'PENDING', child: Text('PENDING (Chờ xác nhận)')),
                         DropdownMenuItem(
                             value: 'SUCCEEDED', child: Text('SUCCEEDED')),
                         DropdownMenuItem(
@@ -466,21 +488,27 @@ class _DebtPaymentsViewState extends State<DebtPaymentsView> {
                                 spacing: 4,
                                 children: [
                                   TextButton(
-                                    onPressed: () => _openConfirmModal(p),
+                                    onPressed: _cancelling
+                                        ? null
+                                        : () => _openConfirmModal(p),
                                     style: TextButton.styleFrom(
                                       foregroundColor: const Color(0xFF15803D),
                                     ),
                                     child: const Text('Xác nhận'),
                                   ),
                                   TextButton(
-                                    onPressed: () => _openRejectModal(p),
+                                    onPressed: _cancelling
+                                        ? null
+                                        : () => _openRejectModal(p),
                                     style: TextButton.styleFrom(
                                       foregroundColor: const Color(0xFFDC2626),
                                     ),
                                     child: const Text('Từ chối'),
                                   ),
                                   TextButton(
-                                    onPressed: () => _cancelPayment(p),
+                                    onPressed: _cancelling
+                                        ? null
+                                        : () => _cancelPayment(p),
                                     child: const Text('Hủy'),
                                   ),
                                 ],
@@ -546,12 +574,17 @@ class _DebtPaymentsViewState extends State<DebtPaymentsView> {
                 ),
                 Expanded(
                   flex: 2,
-                  child: Text('Còn nợ',
+                  child: Text('Công nợ còn lại',
                       style: TextStyle(fontWeight: FontWeight.w600)),
                 ),
                 Expanded(
                   flex: 2,
-                  child: Text('Đang giữ',
+                  child: Text('Chờ xác nhận',
+                      style: TextStyle(fontWeight: FontWeight.w600)),
+                ),
+                Expanded(
+                  flex: 2,
+                  child: Text('Có thể thu ngay',
                       style: TextStyle(fontWeight: FontWeight.w600)),
                 ),
                 Expanded(
@@ -600,6 +633,7 @@ class _DebtPaymentsViewState extends State<DebtPaymentsView> {
                         ),
                       ),
                       Expanded(flex: 2, child: Text('${inv.pendingAmount} đ')),
+                      Expanded(flex: 2, child: Text('${inv.payableAmount} đ')),
                       Expanded(
                         flex: 2,
                         child: Wrap(
@@ -622,7 +656,7 @@ class _DebtPaymentsViewState extends State<DebtPaymentsView> {
                                 child: const Text('Tạo phiếu thu'),
                               )
                             else
-                              const Text('Đang chờ duyệt'),
+                              const Text('Chờ xác nhận'),
                             TextButton(
                               onPressed: () => _sendReminder(inv),
                               child: const Text('Nhắc hạn'),

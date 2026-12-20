@@ -155,7 +155,18 @@ export function issuePass(input: PassInput) {
 
 // ---------- Khu đỗ và chỗ trống ----------
 
-/** Occupancy counts open sessions, so a car without a known space still takes a place. */
+const areaCounts = {
+    select: {
+        parking_session: { where: { exit_time: null } },
+        parking_space: { where: { allowed_vehicle_type: "CAR", retired_at: null, operational_status: "OUT_OF_SERVICE" } },
+    },
+} as const;
+
+function availablePlaces(capacity: number, counts: { parking_session: number; parking_space: number }) {
+    // Reserve a usable place for every open visit, including cars in bays that later become unusable.
+    return Math.max(capacity - counts.parking_space - counts.parking_session, 0);
+}
+
 export async function listAreas() {
     const areas = await prisma.parking_area.findMany({
         where: { allowed_vehicle_type: "CAR" },
@@ -168,10 +179,14 @@ export async function listAreas() {
             capacity: true,
             status: true,
             allowed_vehicle_type: true,
-            _count: { select: { parking_session: { where: { exit_time: null } } } },
+            _count: areaCounts,
         },
     });
-    return areas.map(({ _count, ...area }) => ({ ...area, occupied: _count.parking_session }));
+    return areas.map(({ _count, ...area }) => ({
+        ...area,
+        occupied: _count.parking_session,
+        available: area.status === "ACTIVE" ? availablePlaces(area.capacity, _count) : 0,
+    }));
 }
 
 export async function listAreaSpaces(areaId: bigint) {
@@ -261,8 +276,11 @@ export async function checkIn(input: CheckInInput) {
                 if (open) return { kind: "already-inside", sessionId: open.parking_session_id } as const;
             }
 
-            const occupied = await tx.parking_session.count({ where: { parking_area_id: input.areaId, exit_time: null } });
-            if (occupied >= area.capacity) return { kind: "area-full" } as const;
+            const { _count } = await tx.parking_area.findUniqueOrThrow({
+                where: { parking_area_id: input.areaId },
+                select: { _count: areaCounts },
+            });
+            if (availablePlaces(area.capacity, _count) === 0) return { kind: "area-full" } as const;
 
             let spaceId: bigint | null = null;
             if (input.spaceCode) {

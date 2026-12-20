@@ -2569,6 +2569,7 @@ paths:
             summary: Khu đỗ và số chỗ còn trống
             description: >-
                 ADMIN, GUARD, HOMEOWNER. `occupied` đếm mọi lượt gửi chưa ra, kể cả xe chưa ghi ô đỗ.
+                `available` trừ cả ô tạm ngừng sử dụng và bằng 0 nếu khu không hoạt động.
             responses:
                 "200":
                     description: Danh sách
@@ -2662,7 +2663,7 @@ paths:
             description: >-
                 ADMIN, GUARD. Ô tô có vé tháng còn hiệu lực nhận vé MONTHLY. BE bỏ qua vé cũ có kỳ trước tháng
                 của `requestedStartDate`. Ô tô thiếu vé hợp lệ nhận vé TRIP_CAR. Xe lần đầu vào cần `vehicleType: CAR`.
-                Các lượt vào cùng khu được xử lý lần lượt nên không vượt sức chứa.
+                Các lượt vào cùng khu được xử lý lần lượt để không vượt sức chứa khả dụng sau khi trừ ô tạm ngừng sử dụng.
             requestBody:
                 required: true
                 content:
@@ -3436,7 +3437,7 @@ components:
                 floor: { type: string }
                 vehicleType: { $ref: "#/components/schemas/VehicleType" }
                 status: { type: string, enum: [ACTIVE, CLOSED, MAINTENANCE] }
-                capacity: { type: integer }
+                capacity: { type: integer, description: Sức chứa danh nghĩa của khu }
                 occupied: { type: integer }
                 available: { type: integer }
 

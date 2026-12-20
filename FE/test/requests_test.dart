@@ -30,7 +30,7 @@ ApiClient _loggedInClient(MockClient mockClient) {
 
 List<ApartmentSummary> _sampleApartments() => [
   ApartmentSummary(
-    id: '1',
+    id: '301',
     apartmentNumber: 'A101',
     floorNumber: 1,
     area: '75.5',
@@ -56,7 +56,7 @@ Map<String, dynamic> _requestJson({
       'name': 'Bảo trì & Sửa chữa',
       'description': 'Sự cố kỹ thuật trong tòa nhà',
     },
-    'apartmentId': '1',
+    'apartmentId': '301',
     'apartmentNumber': 'A101',
     'submittedBy': {
       'id': '2',
@@ -125,6 +125,8 @@ void main() {
 
         if (request.method == 'POST' && path.endsWith('/service-requests')) {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
+          expect(body['apartmentId'], '301');
+          expect(body['categoryId'], '1');
           final created = _requestJson(
             id: '11',
             requestNumber: 'PA-000011',

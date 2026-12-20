@@ -255,6 +255,10 @@ class _BillingTabState extends State<BillingTab> {
 
   @override
   Widget build(BuildContext context) {
+    final totalOutstanding = _invoices.fold<int>(
+      0,
+      (sum, inv) => sum + inv.outstandingAmount,
+    );
     final totalPayable = _invoices.fold<int>(
       0,
       (sum, inv) => sum + inv.payableAmount,
@@ -326,7 +330,7 @@ class _BillingTabState extends State<BillingTab> {
                   ],
                 ),
                 const SizedBox(height: 14),
-                _buildSummaryCard(totalPayable, totalPending),
+                _buildSummaryCard(totalOutstanding, totalPending, totalPayable),
                 const SizedBox(height: 14),
                 _buildSectionSwitcher(),
                 const SizedBox(height: 12),
@@ -397,7 +401,11 @@ class _BillingTabState extends State<BillingTab> {
     );
   }
 
-  Widget _buildSummaryCard(int totalPayable, int totalPending) {
+  Widget _buildSummaryCard(
+    int totalOutstanding,
+    int totalPending,
+    int totalPayable,
+  ) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -408,12 +416,12 @@ class _BillingTabState extends State<BillingTab> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'Tổng số tiền cần thanh toán',
+            'Công nợ còn lại',
             style: TextStyle(fontSize: 12, color: Color(0xFFCBD5E1)),
           ),
           const SizedBox(height: 6),
           Text(
-            formatVnd(totalPayable),
+            formatVnd(totalOutstanding),
             style: const TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.bold,
@@ -429,11 +437,16 @@ class _BillingTabState extends State<BillingTab> {
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
-                'Đang chờ BQL xác nhận: ${formatVnd(totalPending)}',
+                'Chờ xác nhận: ${formatVnd(totalPending)}',
                 style: const TextStyle(fontSize: 12, color: Colors.white),
               ),
             ),
           ],
+          const SizedBox(height: 8),
+          Text(
+            'Có thể thanh toán ngay: ${formatVnd(totalPayable)}',
+            style: const TextStyle(fontSize: 12, color: Colors.white),
+          ),
         ],
       ),
     );
@@ -606,18 +619,26 @@ class _BillingTabState extends State<BillingTab> {
                                   color: Color(0xFF475569),
                                 ),
                               ),
-                              if (inv.payableAmount > 0)
+                              if (inv.outstandingAmount > 0) ...[
                                 Text(
-                                  'Cần trả: ${formatVnd(inv.payableAmount)}',
+                                  'Công nợ còn lại: ${formatVnd(inv.outstandingAmount)}',
                                   style: const TextStyle(
                                     fontSize: 14,
                                     fontWeight: FontWeight.bold,
                                     color: Color(0xFFB91C1C),
                                   ),
-                                )
-                              else if (inv.pendingAmount > 0)
+                                ),
                                 Text(
-                                  'Đang chờ xác nhận: ${formatVnd(inv.pendingAmount)}',
+                                  'Có thể thanh toán ngay: ${formatVnd(inv.payableAmount)}',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Color(0xFF475569),
+                                  ),
+                                ),
+                              ],
+                              if (inv.pendingAmount > 0)
+                                Text(
+                                  'Chờ xác nhận: ${formatVnd(inv.pendingAmount)}',
                                   style: const TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w600,

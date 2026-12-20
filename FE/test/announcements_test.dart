@@ -73,6 +73,27 @@ void main() {
     );
 
     final mockClient = MockClient((request) async {
+      if (request.method == 'GET' && request.url.path.endsWith('/alerts')) {
+        return http.Response(
+          jsonEncode({
+            'data': [
+              {
+                'id': '50',
+                'type': 'PAYMENT_DUE',
+                'invoiceId': '101',
+                'title': 'Nhắc hạn thanh toán',
+                'message': 'Mở hóa đơn để xem số tiền còn phải thanh toán.',
+                'severity': 'INFO',
+                'dueDate': '2026-12-15',
+                'deliveredAt': '2026-12-16T01:00:00.000Z',
+                'readAt': null,
+              },
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
       if (request.method == 'GET' && request.url.path.endsWith('/announcements')) {
         return http.Response(
           jsonEncode({'data': [unreadItem, readItem]}),
@@ -126,7 +147,7 @@ void main() {
     expect(find.text('Tất cả (2)'), findsOneWidget);
     expect(find.text('Chưa đọc (1)'), findsOneWidget);
     expect(find.text('Mới'), findsOneWidget);
-    expect(latestUnreadCount, 1);
+    expect(latestUnreadCount, 2);
 
     await tester.tap(find.text('Chưa đọc (1)'));
     await tester.pumpAndSettle();
@@ -147,7 +168,7 @@ void main() {
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
 
-    expect(latestUnreadCount, 0);
+    expect(latestUnreadCount, 1);
     expect(find.text('Chưa đọc (0)'), findsOneWidget);
     expect(find.text('Không có thông báo chưa đọc'), findsOneWidget);
   });

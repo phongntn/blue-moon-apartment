@@ -25,7 +25,7 @@ Get-Content -Raw -Encoding utf8 ./migrations/015_sync_car_basement_layout.sql |
 
 Thêm `--profile app` trước `up` để chạy cả backend trong Docker. API mặc định nghe trên `127.0.0.1:3000` và kết nối PostgreSQL qua địa chỉ `db:5432` trong mạng Compose. Có thể đổi cổng API trên máy bằng `BLUE_MOON_API_PORT` trong `.env`.
 
-Xem [hướng dẫn demo LAN](../../README.md#demo-desktop-và-android-qua-lan) để chạy project Compose riêng với PostgreSQL nội bộ.
+Xem [hướng dẫn demo LAN](../../README.md#demo-desktop-và-android-qua-lan) để chạy project Compose riêng với PostgreSQL nội bộ. Cấu hình LAN khởi tạo volume mới bằng seed cơ bản rồi đến `seed-operation-map-preview.sql`. Seed cơ bản cung cấp A101–A103. Seed bản đồ cung cấp căn ở tầng 6–25, thiết bị và cảnh báo cháy mô phỏng. Chỉ dùng bộ dữ liệu bản đồ trên môi trường demo riêng.
 
 Chuỗi kết nối mặc định cho backend chạy trên cùng máy:
 

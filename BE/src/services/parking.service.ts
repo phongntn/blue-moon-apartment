@@ -169,7 +169,7 @@ export async function getAreas(user: UserProfile) {
             status: a.status,
             capacity: a.capacity,
             occupied: a.occupied,
-            available: Math.max(a.capacity - a.occupied, 0),
+            available: a.available,
         })),
     } as const;
 }

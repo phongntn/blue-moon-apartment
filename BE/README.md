@@ -2,6 +2,8 @@
 
 API quản lý chung cư Blue Moon dùng Express, TypeScript, Prisma và PostgreSQL. Mở `BE/` để làm việc với backend.
 
+Xem [hướng dẫn bàn giao Demo Windows và Android emulator](../DEMO_WINDOWS_ANDROID.md) để dựng hai app và chạy kịch bản trên cùng máy.
+
 ## Chạy nhanh bằng Docker
 
 Cài và mở Docker Desktop trên Windows hoặc macOS. Trên Windows, chọn chế độ Linux containers. Trên Linux, dùng Docker Engine có Compose. Image cài Node.js, tạo Prisma Client từ schema trong checkout và chạy typecheck khi build. Hai lệnh sau chạy được trong PowerShell và Bash từ thư mục gốc `blue-moon-apartment`.
@@ -22,6 +24,8 @@ Phản hồi mong đợi là `{"status":"ok","database":"connected"}`. API nghi�
 ## Demo desktop và Android qua LAN
 
 Dùng dữ liệu mẫu và mạng demo riêng. Chọn IPv4 LAN của laptop chạy Docker, ví dụ `192.168.1.20`. Chế độ LAN dùng project Compose `blue-moon-demo` với volume riêng, công bố cổng API trên loopback và IPv4 đã chọn. PostgreSQL chỉ có địa chỉ `db:5432` trong mạng Compose. Nếu firewall chặn kết nối đến, cho phép TCP cổng API từ mạng demo. Các lệnh sau chạy từ `BE/` và dùng Compose hỗ trợ `!reset` và `!override`.
+
+Volume LAN mới tự nạp 360 căn ở tầng 6–25, thiết bị và một sự kiện cháy mô phỏng sau seed cơ bản. Compose chỉ tự nạp seed khi khởi tạo volume. Nếu volume demo cũ chưa có dữ liệu bản đồ hoặc đã nạp bản seed cũ, dùng một tên project Compose mới để kiểm tra bộ dữ liệu hoàn chỉnh. Volume cũ vẫn được giữ lại.
 
 **PowerShell**
 

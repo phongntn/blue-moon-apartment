@@ -30,7 +30,7 @@ WITH units AS (
     SELECT floor_number, slot, 'A' || lpad(floor_number::text, 2, '0') || lpad(slot::text, 2, '0') AS code,
            (ARRAY[96.8,69.9,69.9,61.7,61.7,69.9,69.9,96.8,96.8,
                   69.9,69.9,61.7,61.7,69.9,69.9,96.8,69.2,69.2])[slot] AS area,
-           (slot + floor_number - 6) % 3 <> 2 AS owned
+           ((slot + floor_number - 6) % 3 <> 2 OR (floor_number = 25 AND slot = 1)) AS owned
     FROM generate_series(6, 25) AS floors(floor_number)
     CROSS JOIN generate_series(1, 18) AS slots(slot)
 ), added AS (

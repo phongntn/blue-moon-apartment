@@ -465,6 +465,12 @@ class _ServiceRequestDetailModalState
               : e.message;
         });
       }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _error = 'Không thể đổi trạng thái phản ánh. Vui lòng thử lại.';
+        });
+      }
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -495,6 +501,12 @@ class _ServiceRequestDetailModalState
       });
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _error = 'Không thể gửi trả lời. Tải lại để kiểm tra trước khi thử lại.';
+        });
+      }
     } finally {
       if (mounted) setState(() => _submitting = false);
     }

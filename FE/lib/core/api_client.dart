@@ -53,7 +53,19 @@ class ApiClient {
   final http.Client _http;
   VoidCallback? onUnauthorized;
 
+  int _sessionGeneration = 0;
   Future<bool>? _refreshInFlight;
+
+  ({String? access, String? refresh}) get _tokens =>
+      (access: session.accessToken, refresh: session.refreshToken);
+
+  int _invalidatePendingRequests() {
+    _refreshInFlight = null;
+    return ++_sessionGeneration;
+  }
+
+  ApiException _sessionExpired() =>
+      ApiException(401, 'UNAUTHORIZED', 'Phiên đăng nhập đã hết hạn.');
 
   ApiClient({
     required this.session,
@@ -67,6 +79,7 @@ class ApiClient {
     required String username,
     required String password,
   }) async {
+    final generation = _sessionGeneration;
     final res = await _http
         .post(
           Uri.parse('$baseUrl/auth/login'),
@@ -75,13 +88,16 @@ class ApiClient {
         )
         .timeout(const Duration(seconds: 15));
 
+    if (generation != _sessionGeneration) throw _sessionExpired();
     final body = _decodeBody(res.body);
     if (res.statusCode == 200) {
       final data = body['data'] as Map<String, dynamic>;
       final token = data['accessToken'] as String;
       final refresh = data['refreshToken'] as String?;
       final user = AuthUser.fromJson(data['user'] as Map<String, dynamic>);
+      final loginGeneration = _invalidatePendingRequests();
       await session.save(token: token, refresh: refresh, currentUser: user);
+      if (_sessionGeneration != loginGeneration) throw _sessionExpired();
       return user;
     }
 
@@ -98,6 +114,8 @@ class ApiClient {
 
   Future<void> logout() async {
     final refresh = session.refreshToken;
+    _invalidatePendingRequests();
+    await session.clear();
     try {
       if (refresh != null && refresh.isNotEmpty) {
         await _http
@@ -109,8 +127,7 @@ class ApiClient {
             .timeout(const Duration(seconds: 8));
       }
     } catch (_) {
-    } finally {
-      await session.clear();
+      // Phiên cục bộ đã kết thúc kể cả khi không liên lạc được với máy chủ.
     }
   }
 
@@ -147,21 +164,28 @@ class ApiClient {
     Future<http.Response> Function(Map<String, String> headers) send, {
     bool isRetry = false,
   }) async {
+    final generation = _sessionGeneration;
+    final tokens = _tokens;
     final headers = <String, String>{
       'Content-Type': 'application/json',
-      if (session.accessToken != null)
-        'Authorization': 'Bearer ${session.accessToken}',
+      if (tokens.access != null) 'Authorization': 'Bearer ${tokens.access}',
     };
 
     final res = await send(headers).timeout(const Duration(seconds: 15));
 
+    if (generation != _sessionGeneration) throw _sessionExpired();
     if (res.statusCode == 401) {
-      if (!isRetry && await _refreshTokens()) {
-        return _authorizedRequest(send, isRetry: true);
+      if (!isRetry) {
+        final refreshed = tokens != _tokens || await _refreshTokens(generation);
+        if (generation != _sessionGeneration) throw _sessionExpired();
+        if (refreshed) return _authorizedRequest(send, isRetry: true);
       }
-      await session.clear();
-      onUnauthorized?.call();
-      throw ApiException(401, 'UNAUTHORIZED', 'Phiên đăng nhập đã hết hạn.');
+      if (tokens == _tokens) {
+        final expiredGeneration = _invalidatePendingRequests();
+        await session.clear();
+        if (expiredGeneration == _sessionGeneration) onUnauthorized?.call();
+      }
+      throw _sessionExpired();
     }
 
     final decoded = _decodeBody(res.body);
@@ -172,51 +196,49 @@ class ApiClient {
     throw _toApiException(res.statusCode, decoded);
   }
 
-  Future<bool> _refreshTokens() async {
+  Future<bool> _refreshTokens(int generation) async {
     final existing = _refreshInFlight;
     if (existing != null) return existing;
 
-    final future = _performRefresh();
+    final future = _performRefresh(generation);
     _refreshInFlight = future;
     try {
       return await future;
     } finally {
-      _refreshInFlight = null;
+      if (identical(_refreshInFlight, future)) _refreshInFlight = null;
     }
   }
 
-  Future<bool> _performRefresh() async {
+  Future<bool> _performRefresh(int generation) async {
     final refresh = session.refreshToken;
     if (refresh == null || refresh.isEmpty) return false;
 
-    try {
-      final res = await _http
-          .post(
-            Uri.parse('$baseUrl/auth/refresh'),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({'refreshToken': refresh}),
-          )
-          .timeout(const Duration(seconds: 10));
+    final res = await _http
+        .post(
+          Uri.parse('$baseUrl/auth/refresh'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'refreshToken': refresh}),
+        )
+        .timeout(const Duration(seconds: 10));
 
-      if (res.statusCode == 200) {
-        final body = _decodeBody(res.body);
-        final data = body['data'] as Map<String, dynamic>;
-        final user = AuthUser.fromJson(data['user'] as Map<String, dynamic>);
-        await session.save(
-          token: data['accessToken'] as String,
-          refresh: data['refreshToken'] as String?,
-          currentUser: user,
-        );
-        return true;
-      }
-
-      if (res.statusCode == 401) {
-        return false;
-      }
-    } catch (_) {
-      rethrow;
+    if (generation != _sessionGeneration || refresh != session.refreshToken) {
+      return false;
     }
-    return false;
+    if (res.statusCode == 200) {
+      final body = _decodeBody(res.body);
+      final data = body['data'] as Map<String, dynamic>;
+      final user = AuthUser.fromJson(data['user'] as Map<String, dynamic>);
+      await session.save(
+        token: data['accessToken'] as String,
+        refresh: data['refreshToken'] as String?,
+        currentUser: user,
+      );
+      return true;
+    }
+
+    if (res.statusCode < 500) return false;
+
+    throw ApiException(res.statusCode, 'REFRESH_ERROR', 'Lỗi làm mới phiên.');
   }
 
   Map<String, dynamic> _decodeBody(String raw) {
@@ -234,7 +256,7 @@ class ApiClient {
           parsedFields.add(
             ApiFieldError(
               field: item['field']?.toString() ?? '',
-              message: item['message']?.toString() ?? '',
+              message: (item['reason'] ?? item['message'])?.toString() ?? '',
             ),
           );
         }
