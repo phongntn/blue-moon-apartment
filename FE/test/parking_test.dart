@@ -124,9 +124,9 @@ void main() {
                   'floor': 'B1',
                   'vehicleType': 'CAR',
                   'status': 'ACTIVE',
-                  'capacity': 128,
+                  'capacity': 78,
                   'occupied': 73,
-                  'available': 55,
+                  'available': 4,
                 },
               ],
             }),
@@ -184,7 +184,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('B1-CAR'), findsOneWidget);
       expect(find.text('Hầm B1 - ô tô'), findsOneWidget);
-      expect(find.text('Còn trống: 55 chỗ'), findsOneWidget);
+      expect(find.text('Còn trống: 4 chỗ'), findsOneWidget);
 
       await tester.tap(find.text('Đăng ký & Vé tháng (1)'));
       await tester.pumpAndSettle();
