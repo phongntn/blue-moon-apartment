@@ -2,6 +2,10 @@ import { prisma } from "../db.ts";
 import { Prisma } from "../generated/prisma/client.ts";
 
 const basementAreaCodes = ["B1-CAR", "B2-CAR", "B3-CAR"];
+const registrationDetailsSelect = {
+    apartment: { select: { apartment_number: true } },
+    user_account_parking_registration_submitted_by_account_idTouser_account: { select: { display_name: true } },
+} as const;
 
 export async function readOperationMapBasements() {
     const [areas, usages] = await prisma.$transaction([
@@ -29,7 +33,38 @@ export async function readOperationMapBasements() {
             },
             select: {
                 parking_space_id: true,
-                parking_session: { select: { parking_area_id: true, vehicle: { select: { license_plate: true } } } },
+                parking_session: {
+                    select: {
+                        parking_session_id: true,
+                        parking_area_id: true,
+                        entry_time: true,
+                        ticket_type: { select: { ticket_code: true, ticket_name: true } },
+                        vehicle: {
+                            select: {
+                                license_plate: true,
+                                vehicle_type: true,
+                                brand: true,
+                                color: true,
+                                parking_registration: {
+                                    where: { status: "APPROVED" },
+                                    orderBy: { registration_id: "desc" },
+                                    take: 1,
+                                    select: registrationDetailsSelect,
+                                },
+                            },
+                        },
+                        monthly_pass: {
+                            select: {
+                                pass_number: true,
+                                valid_from: true,
+                                valid_until: true,
+                                administrative_status: true,
+                                parking_registration: { select: registrationDetailsSelect },
+                            },
+                        },
+                        user_account_parking_session_checked_in_by_account_idTouser_account: { select: { display_name: true } },
+                    },
+                },
             },
         }),
     ], { isolationLevel: "RepeatableRead" });
@@ -38,17 +73,38 @@ export async function readOperationMapBasements() {
     return areas.map(area => {
         let assigned = 0;
         const spaces = area.parking_space.flatMap(space => {
-            const session = usageBySpace.get(space.parking_space_id);
-            const licensePlate = session?.parking_area_id === area.parking_area_id ? session.vehicle.license_plate : null;
-            if (licensePlate !== null) assigned++;
+            const usage = usageBySpace.get(space.parking_space_id);
+            const session = usage?.parking_area_id === area.parking_area_id ? usage : null;
+            if (session) assigned++;
             if (space.retired_at !== null) return [];
             const available = area.status === "ACTIVE" && space.operational_status === "AVAILABLE";
+            const pass = session?.monthly_pass;
+            const registration = pass?.parking_registration ?? session?.vehicle.parking_registration[0];
             return [{
                 code: space.space_code,
                 x: space.map_x.toNumber(),
                 y: space.map_y.toNumber(),
-                status: licensePlate ? "OCCUPIED" : available ? "UNRECORDED" : "OUT_OF_SERVICE",
-                licensePlate,
+                status: session ? "OCCUPIED" : available ? "UNRECORDED" : "OUT_OF_SERVICE",
+                licensePlate: session?.vehicle.license_plate ?? null,
+                session: session ? {
+                    id: session.parking_session_id.toString(),
+                    vehicleType: session.vehicle.vehicle_type,
+                    brand: session.vehicle.brand,
+                    color: session.vehicle.color,
+                    ticket: { code: session.ticket_type.ticket_code, name: session.ticket_type.ticket_name },
+                    entryTime: session.entry_time.toISOString(),
+                    checkedInBy: session.user_account_parking_session_checked_in_by_account_idTouser_account.display_name,
+                    registration: registration ? {
+                        apartmentNumber: registration.apartment.apartment_number,
+                        registeredBy: registration.user_account_parking_registration_submitted_by_account_idTouser_account.display_name,
+                    } : null,
+                    monthlyPass: pass ? {
+                        passNumber: pass.pass_number,
+                        validFrom: pass.valid_from.toISOString(),
+                        validUntil: pass.valid_until.toISOString(),
+                        status: pass.administrative_status,
+                    } : null,
+                } : null,
             }];
         });
         const occupied = area._count.parking_session;

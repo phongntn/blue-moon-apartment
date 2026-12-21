@@ -11,6 +11,7 @@ import type { UserProfile } from "./auth.service.ts";
 
 /** NUMERIC(18,4): 14 integer digits and 4 decimal places. */
 const unitPriceDigits = { integer: 14, scale: 4 } as const;
+const BillingDecimal = Prisma.Decimal.clone({ precision: 40 });
 
 export function rateData(rate: FeeRateRow) {
     return {
@@ -27,7 +28,7 @@ export function rateData(rate: FeeRateRow) {
  * (0.5 goes away from zero). Decimal arithmetic avoids floating point error.
  */
 export function calculateAmount(quantity: Prisma.Decimal, unitPrice: Prisma.Decimal) {
-    return quantity.mul(unitPrice).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP);
+    return new Prisma.Decimal(new BillingDecimal(quantity).mul(unitPrice).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).toFixed(0));
 }
 
 export async function getFeeSchedule(user: UserProfile) {
@@ -59,7 +60,7 @@ export async function createFeeRate(user: UserProfile, rawFeeTypeId: unknown, bo
 
     const fields: FieldError[] = [];
     for (const key of Object.keys(input)) {
-        if (!["unitPrice", "effectiveFrom", "unit"].includes(key)) fields.push({ field: key, reason: "UNKNOWN_FIELD" });
+        if (!["unitPrice", "effectiveFrom", "unit", "initialOnly"].includes(key)) fields.push({ field: key, reason: "UNKNOWN_FIELD" });
     }
 
     const unitPrice = parseDecimal(input.unitPrice, unitPriceDigits.integer, unitPriceDigits.scale);
@@ -73,10 +74,13 @@ export async function createFeeRate(user: UserProfile, rawFeeTypeId: unknown, bo
 
     const unit = input.unit === undefined ? null : readText(input.unit, 50);
     if (input.unit !== undefined && unit === null) fields.push({ field: "unit", reason: "INVALID_FORMAT" });
+    if (input.initialOnly !== undefined && typeof input.initialOnly !== "boolean") {
+        fields.push({ field: "initialOnly", reason: "INVALID_VALUE" });
+    }
 
     if (fields.length > 0 || !unitPrice || !effectiveFrom) return { kind: "invalid-input", fields } as const;
 
-    const result = await addFeeRate({ feeTypeId, unitPrice, effectiveFrom, unit });
+    const result = await addFeeRate({ feeTypeId, unitPrice, effectiveFrom, unit, initialOnly: input.initialOnly === true });
     switch (result.kind) {
         case "created":
             return { kind: "created", data: rateData(result.rate) } as const;

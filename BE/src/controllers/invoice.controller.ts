@@ -32,7 +32,7 @@ function sendResult(response: Response, result: InvoiceResult) {
         case "inputs-missing":
             return sendError(
                 response, 409, "INVOICE_INPUT_MISSING",
-                "Some fees of the period have no reading or rate yet.",
+                "Some fees of the period are missing required inputs or exceed the allowed amount.",
                 result.fields,
             );
         case "nothing-to-bill":

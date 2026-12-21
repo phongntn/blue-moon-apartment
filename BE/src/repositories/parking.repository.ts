@@ -9,6 +9,24 @@ function isUniqueConflict(error: unknown) {
     return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 }
 
+/** Create a car profile or fill fields that have not been recorded yet. */
+export async function ensureCarDetails(input: { plate: string; brand: string; color: string }) {
+    const rows = await prisma.$queryRaw<{
+        license_plate: string; vehicle_type: string; brand: string; color: string;
+    }[]>`
+        INSERT INTO blue_moon.vehicle AS existing (license_plate, vehicle_type, brand, color)
+        VALUES (${input.plate}, 'CAR', ${input.brand}, ${input.color})
+        ON CONFLICT (license_plate) DO UPDATE SET
+            brand = CASE WHEN existing.brand IS NULL OR btrim(existing.brand) = ''
+                THEN EXCLUDED.brand ELSE existing.brand END,
+            color = CASE WHEN existing.color IS NULL OR btrim(existing.color) = ''
+                THEN EXCLUDED.color ELSE existing.color END
+        WHERE existing.vehicle_type = 'CAR'
+        RETURNING license_plate, vehicle_type, brand, color
+    `;
+    return rows[0] ?? null;
+}
+
 // ---------- Đăng ký xe và vé tháng ----------
 
 const registrationSelect = {
@@ -388,14 +406,23 @@ export function checkOut(sessionId: bigint, actor: bigint) {
 }
 
 export function listSessions(filters: { open: boolean | null; areaId: bigint | null; plate: string | null }) {
-    return prisma.parking_session.findMany({
-        where: {
-            ...(filters.open === null ? {} : { exit_time: filters.open ? null : { not: null } }),
-            ...(filters.areaId ? { parking_area_id: filters.areaId } : {}),
-            ...(filters.plate ? { vehicle: { license_plate: filters.plate } } : {}),
-        },
-        orderBy: { parking_session_id: "desc" },
-        take: 200,
-        select: sessionSelect,
-    });
+    // A checkout updates an existing session, so the session ID only reflects the entry order.
+    return prisma.$transaction(async (tx) => {
+        const ids = await tx.$queryRaw<{ parking_session_id: bigint }[]>`
+            SELECT s.parking_session_id
+            FROM blue_moon.parking_session s
+            JOIN blue_moon.vehicle v ON v.vehicle_id = s.vehicle_id
+            WHERE (${filters.open}::boolean IS NULL OR (s.exit_time IS NULL) = ${filters.open}::boolean)
+              AND (${filters.areaId}::bigint IS NULL OR s.parking_area_id = ${filters.areaId}::bigint)
+              AND (${filters.plate}::text IS NULL OR v.license_plate = ${filters.plate}::text)
+            ORDER BY COALESCE(s.exit_time, s.entry_time) DESC, s.parking_session_id DESC
+            LIMIT ${filters.open === true ? null : 200}
+        `;
+        const sessions = await tx.parking_session.findMany({
+            where: { parking_session_id: { in: ids.map(({ parking_session_id }) => parking_session_id) } },
+            select: sessionSelect,
+        });
+        const byId = new Map(sessions.map((session) => [session.parking_session_id, session]));
+        return ids.map(({ parking_session_id }) => byId.get(parking_session_id)!);
+    }, { isolationLevel: "RepeatableRead" });
 }

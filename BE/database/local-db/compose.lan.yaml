@@ -1,8 +1,6 @@
 services:
     db:
         ports: !reset []
-        volumes:
-            - ./seed-operation-map-preview.sql:/docker-entrypoint-initdb.d/910_seed-operation-map-preview.sql:ro
 
     backend:
         ports: !override

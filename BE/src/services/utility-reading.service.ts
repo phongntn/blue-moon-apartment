@@ -98,7 +98,9 @@ export async function getReadings(user: UserProfile, rawApartmentId: unknown, qu
         : user.role === "HOMEOWNER" ? { kind: "homeowner", accountId: BigInt(user.id) } as const : null;
     if (!scope) return { kind: "forbidden" } as const;
 
-    const apartmentId = parseId(rawApartmentId);
+    const allApartments = rawApartmentId === undefined;
+    if (allApartments && scope.kind !== "admin") return { kind: "forbidden" } as const;
+    const apartmentId = allApartments ? null : parseId(rawApartmentId);
     const fields: FieldError[] = [];
     if (query.utilityType !== undefined && !isUtilityType(query.utilityType)) {
         fields.push({ field: "utilityType", reason: "INVALID_VALUE" });
@@ -107,8 +109,9 @@ export async function getReadings(user: UserProfile, rawApartmentId: unknown, qu
     if (query.from !== undefined && !from) fields.push({ field: "from", reason: "INVALID_FORMAT" });
     const to = query.to === undefined ? null : parsePeriod(query.to);
     if (query.to !== undefined && !to) fields.push({ field: "to", reason: "INVALID_FORMAT" });
+    if (from && to && from > to) fields.push({ field: "to", reason: "BEFORE_FROM" });
 
-    if (apartmentId === null || fields.length > 0) return { kind: "invalid-input", fields } as const;
+    if ((!allApartments && apartmentId === null) || fields.length > 0) return { kind: "invalid-input", fields } as const;
 
     const utilityType = isUtilityType(query.utilityType) ? query.utilityType : null;
     const result = await listReadings(apartmentId, scope, { utilityType, from, to });

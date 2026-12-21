@@ -285,14 +285,14 @@ class _BasementPlanState extends State<BasementPlan> {
   );
 
   void _showSpace(BuildContext context, String floor, MapParkingSpace space) {
-    final plate = space.licensePlate;
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Ô ${space.code} · Hầm $floor'),
-        content: Text(
-          plate == null ? space.status.label : 'Ô tô biển số $plate',
-        ),
+        scrollable: true,
+        content: space.status == MapParkingStatus.occupied
+            ? _ParkedVehicleDetails(space: space)
+            : Text(space.status.label),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
@@ -302,6 +302,134 @@ class _BasementPlanState extends State<BasementPlan> {
       ),
     );
   }
+}
+
+class _ParkedVehicleDetails extends StatelessWidget {
+  const _ParkedVehicleDetails({required this.space});
+
+  final MapParkingSpace space;
+
+  @override
+  Widget build(BuildContext context) {
+    final session = space.session;
+    final plate = space.licensePlate;
+    return SizedBox(
+      width: 420,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            plate == null ? 'Ô tô chưa có biển số' : 'Ô tô biển số $plate',
+            style: const TextStyle(
+              color: _ink,
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            space.status.label,
+            style: const TextStyle(color: Color(0xFF3378C0)),
+          ),
+          const Divider(height: 24),
+          if (session == null)
+            const Text('Chưa có thông tin chi tiết lượt xe.')
+          else ...[
+            _VehicleDetail('Hãng xe', session.brand),
+            _VehicleDetail('Màu xe', session.color),
+            _VehicleDetail('Căn hộ đăng ký', session.apartmentNumber),
+            if (session.registeredBy != null)
+              _VehicleDetail('Người đăng ký', session.registeredBy),
+            const Divider(height: 24),
+            _VehicleDetail('Loại vé', session.ticketName),
+            _VehicleDetail('Mã lượt xe', '#${session.id}'),
+            _VehicleDetail('Thời gian vào', _parkingTime(session.entryTime)),
+            _VehicleDetail(
+              'Thời gian đã đỗ',
+              _parkingDuration(session.entryTime),
+            ),
+            _VehicleDetail('Người ghi nhận', session.checkedInBy),
+            if (session.passNumber != null) ...[
+              const Divider(height: 24),
+              _VehicleDetail('Mã vé tháng', session.passNumber),
+              _VehicleDetail(
+                'Hiệu lực từ',
+                _parkingTime(session.passValidFrom),
+              ),
+              _VehicleDetail(
+                'Hết hạn lúc',
+                _parkingTime(session.passValidUntil),
+              ),
+              _VehicleDetail('Trạng thái vé', switch (session.passStatus) {
+                'ACTIVE' => 'Đang hoạt động',
+                'CANCELLED' => 'Đã hủy',
+                'SUSPENDED' => 'Tạm ngừng',
+                _ => session.passStatus,
+              }),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _VehicleDetail extends StatelessWidget {
+  const _VehicleDetail(this.label, this.value);
+
+  final String label;
+  final String? value;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          flex: 2,
+          child: Text(
+            label,
+            style: const TextStyle(color: _muted, fontSize: 13),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          flex: 3,
+          child: Text(
+            value == null || value!.trim().isEmpty
+                ? 'Chưa có thông tin'
+                : value!,
+            textAlign: TextAlign.right,
+            style: const TextStyle(
+              color: _ink,
+              fontWeight: FontWeight.w600,
+              fontSize: 13,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+String? _parkingTime(DateTime? time) {
+  if (time == null) return null;
+  final date = time.toUtc().add(const Duration(hours: 7));
+  String two(int number) => number.toString().padLeft(2, '0');
+  return '${two(date.hour)}:${two(date.minute)} · ${two(date.day)}/${two(date.month)}/${date.year}';
+}
+
+String? _parkingDuration(DateTime? entryTime) {
+  if (entryTime == null) return null;
+  final duration = DateTime.now().difference(entryTime);
+  if (duration.isNegative) return null;
+  return [
+    if (duration.inDays > 0) '${duration.inDays} ngày',
+    if (duration.inHours > 0) '${duration.inHours.remainder(24)} giờ',
+    '${duration.inMinutes.remainder(60)} phút',
+  ].join(' ');
 }
 
 class _Metric extends StatelessWidget {

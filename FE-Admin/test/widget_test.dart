@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:blue_moon_admin/core/api_client.dart';
 import 'package:blue_moon_admin/core/auth_session.dart';
+import 'package:blue_moon_admin/features/utilities/utilities_view.dart';
 import 'package:blue_moon_admin/main.dart';
 
 void main() {
@@ -18,6 +19,49 @@ void main() {
 
     expect(find.text('BLUE MOON APARTMENT'), findsOneWidget);
     expect(find.text('Đăng nhập hệ thống'), findsOneWidget);
+  });
+
+  testWidgets('Admin can resolve a fire warning from the global popup', (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var active = true;
+    var resolved = false;
+    final api = ApiClient(session: AuthSession(), httpClient: MockClient((request) async {
+      final path = request.url.path;
+      Object data = [];
+      if (path.endsWith('/auth/login')) {
+        data = {'accessToken': 'access', 'refreshToken': 'refresh', 'user': {
+          'id': '1', 'username': 'admin', 'displayName': 'Admin', 'role': 'ADMIN',
+        }};
+      } else if (path.endsWith('/fire-alerts/active')) {
+        data = active ? [{
+          'id': '11', 'eventReference': 'SIM-11', 'sourceReference': 'BC-06-01',
+          'location': 'Hành lang tầng 6', 'detectedAt': '2026-12-20T17:00:00Z',
+          'isSimulated': true, 'title': 'Báo cháy mô phỏng', 'message': 'Cảnh báo kiểm thử', 'severity': 'CRITICAL',
+        }] : [];
+      } else if (path.endsWith('/fire-alerts/11/resolve')) {
+        expect(request.method, 'POST');
+        resolved = true;
+        active = false;
+        data = {'id': '11', 'resolvedAt': '2026-12-20T17:01:00Z'};
+      }
+      return http.Response(jsonEncode({'data': data}), 200,
+        headers: {'content-type': 'application/json; charset=utf-8'});
+    }));
+    await tester.pumpWidget(BlueMoonApp(apiClient: api));
+    await tester.enterText(find.byType(TextFormField).at(0), 'admin');
+    await tester.enterText(find.byType(TextFormField).at(1), 'secret123456');
+    await tester.tap(find.text('Đăng nhập'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cảnh báo cháy mô phỏng'), findsOneWidget);
+    await tester.tap(find.text('Tắt báo cháy'));
+    await tester.pumpAndSettle();
+    expect(resolved, isFalse);
+    await tester.tap(find.text('Xác nhận tắt'));
+    await tester.pumpAndSettle();
+    expect(resolved, isTrue);
+    expect(find.text('Cảnh báo cháy mô phỏng'), findsNothing);
   });
 
   testWidgets('Admin apartments flow handles 409 OWNERSHIP_CHANGED conflict',
@@ -508,7 +552,7 @@ void main() {
           headers: {'content-type': 'application/json; charset=utf-8'},
         );
       }
-      if (path.endsWith('/apartments/101/utility-readings') &&
+      if (path.endsWith('/utility-readings') &&
           request.method == 'GET') {
         final list = recorded
             ? [
@@ -649,6 +693,159 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets(
+    'Admin lists all apartments, sorts readings and edits the correct apartment',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      Map<String, dynamic> reading(
+        String id,
+        String apartmentId,
+        String period,
+        String consumption,
+        String amount,
+      ) => {
+        'id': id,
+        'apartmentId': apartmentId,
+        'period': period,
+        'utilityType': 'ELECTRICITY',
+        'unit': 'kWh',
+        'previousReading': '0.000',
+        'currentReading': consumption,
+        'consumption': consumption,
+        'recordedAt': '2026-12-20T10:00:00Z',
+        'locked': false,
+        'charge': {
+          'feeRateId': '10',
+          'unitPrice': '1000.0000',
+          'amount': amount,
+        },
+      };
+      final readings = [
+        reading('71', '101', '2026-11', '9.000', '9000'),
+        reading('72', '102', '2026-12', '10.000', '10000'),
+      ];
+      final requests = <String>[];
+      http.Response data(Object value, [int status = 200]) => http.Response(
+        jsonEncode({'data': value}),
+        status,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+      final client = MockClient((request) async {
+        final path = request.url.path;
+        requests.add('${request.method} $path');
+        if (path.endsWith('/apartments')) {
+          return data([
+            for (var index = 1; index <= 3; index++)
+              {
+                'id': '${100 + index}',
+                'apartmentNumber': 'A060$index',
+                'floorNumber': 6,
+                'area': '80.00',
+              },
+          ]);
+        }
+        if (path.endsWith('/fee-types')) return data([]);
+        if (path == '/api/v1/utility-readings') return data(readings);
+        if (path.endsWith('/apartments/102/utility-readings')) {
+          return data([readings[1]]);
+        }
+        if (path.endsWith('/apartments/102/utility-readings/72') &&
+            request.method == 'PATCH') {
+          return data(readings[1]);
+        }
+        if (path.endsWith('/apartments/103/utility-readings') &&
+            request.method == 'POST') {
+          return data(reading('73', '103', '2026-12', '15.000', '15000'), 201);
+        }
+        return http.Response('{}', 404);
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UtilitiesView(
+              apiClient: ApiClient(
+                session: AuthSession(),
+                httpClient: client,
+                baseUrl: 'http://127.0.0.1:3000/api/v1',
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(requests, contains('GET /api/v1/utility-readings'));
+      expect(find.text('Tất cả căn hộ'), findsOneWidget);
+      expect(
+        find.text('3 căn hộ · 2 chỉ số · 1 căn chưa có chỉ số phù hợp'),
+        findsOneWidget,
+      );
+      expect(find.text('A0603'), findsOneWidget);
+      expect(find.text('Chưa có chỉ số'), findsOneWidget);
+      double rowY(String id) => tester.getTopLeft(find.byKey(ValueKey(id))).dy;
+      expect(rowY('72'), lessThan(rowY('71')));
+
+      await tester.tap(find.text('Kỳ mới nhất'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Căn hộ A–Z').last);
+      await tester.pumpAndSettle();
+      expect(rowY('71'), lessThan(rowY('72')));
+
+      await tester.tap(find.text('Căn hộ A–Z'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tiêu thụ giảm (theo loại)').last);
+      await tester.pumpAndSettle();
+      expect(rowY('72'), lessThan(rowY('71')));
+
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('72')),
+          matching: find.text('Sửa'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Căn A0602 · Kỳ 2026-12'), findsOneWidget);
+      await tester.tap(find.text('Lưu thay đổi'));
+      await tester.pumpAndSettle();
+      expect(
+        requests,
+        contains('PATCH /api/v1/apartments/102/utility-readings/72'),
+      );
+
+      await tester.tap(find.text('Ghi chỉ số kỳ'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Căn A0601 (T6)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Căn A0603 (T6)').last);
+      await tester.pumpAndSettle();
+      final fields = find.descendant(
+        of: find.byType(Dialog),
+        matching: find.byType(TextFormField),
+      );
+      await tester.enterText(fields.at(1), '0');
+      await tester.enterText(fields.at(2), '15');
+      await tester.tap(find.text('Lưu chỉ số'));
+      await tester.pumpAndSettle();
+      expect(
+        requests,
+        contains('POST /api/v1/apartments/103/utility-readings'),
+      );
+
+      await tester.tap(find.text('Tất cả căn hộ'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Căn A0602 (T6)').last);
+      await tester.pumpAndSettle();
+      expect(requests, contains('GET /api/v1/apartments/102/utility-readings'));
+      expect(find.byKey(const ValueKey('71')), findsNothing);
+      expect(find.byKey(const ValueKey('72')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('Admin billing tabs preview/issue invoice and confirm payment',
       (WidgetTester tester) async {
@@ -1703,7 +1900,7 @@ void main() {
     // BE-19: Directory lookup in AccountsView
     await tester.tap(find.text('Quản lý Tài khoản'));
     await tester.pumpAndSettle();
-    expect(find.text('Tra cứu tài khoản trong hệ thống (BE-19 · Tổng: 1)'),
+    expect(find.text('Tra cứu tài khoản trong hệ thống (Tổng: 1)'),
         findsOneWidget);
     expect(find.text('lan'), findsOneWidget);
 

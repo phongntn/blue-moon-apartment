@@ -312,6 +312,11 @@ class MonthlyPass {
   }
 }
 
+String formatVietnamesePlate(String plate) {
+  final match = RegExp(r'^(\d{2}[A-Z])(\d{3})(\d{2})$').firstMatch(plate);
+  return match == null ? plate : '${match[1]}-${match[2]}.${match[3]}';
+}
+
 class ParkingRegistration {
   final String id;
   final String status;
@@ -349,7 +354,7 @@ class ParkingRegistration {
       status: json['status'] as String,
       apartmentId: json['apartmentId'].toString(),
       apartmentNumber: json['apartmentNumber'] as String,
-      licensePlate: (v['licensePlate'] as String?) ?? '-',
+      licensePlate: formatVietnamesePlate((v['licensePlate'] as String?) ?? '-'),
       vehicleType: (v['vehicleType'] as String?) ?? '-',
       brand: v['brand'] as String?,
       color: v['color'] as String?,
@@ -415,6 +420,7 @@ class MapParkingSpace {
   final String code;
   final MapParkingStatus status;
   final String? licensePlate;
+  final MapParkingSession? session;
 
   MapParkingSpace.fromJson(Map<String, dynamic> json)
     : code = json['code'] as String,
@@ -423,7 +429,62 @@ class MapParkingSpace {
         'UNRECORDED' => MapParkingStatus.unrecorded,
         _ => MapParkingStatus.outOfService,
       },
-      licensePlate = json['licensePlate'] as String?;
+      licensePlate = json['licensePlate'] == null
+          ? null
+          : formatVietnamesePlate(json['licensePlate'] as String),
+      session = json['session'] is Map<String, dynamic>
+          ? MapParkingSession.fromJson(json['session'] as Map<String, dynamic>)
+          : null;
+}
+
+class MapParkingSession {
+  final String id;
+  final String? brand;
+  final String? color;
+  final String ticketName;
+  final DateTime? entryTime;
+  final String? checkedInBy;
+  final String? apartmentNumber;
+  final String? registeredBy;
+  final String? passNumber;
+  final DateTime? passValidFrom;
+  final DateTime? passValidUntil;
+  final String? passStatus;
+
+  MapParkingSession({
+    required this.id,
+    required this.brand,
+    required this.color,
+    required this.ticketName,
+    required this.entryTime,
+    required this.checkedInBy,
+    required this.apartmentNumber,
+    required this.registeredBy,
+    required this.passNumber,
+    required this.passValidFrom,
+    required this.passValidUntil,
+    required this.passStatus,
+  });
+
+  factory MapParkingSession.fromJson(Map<String, dynamic> json) {
+    final ticket = json['ticket'] as Map<String, dynamic>?;
+    final registration = json['registration'] as Map<String, dynamic>?;
+    final pass = json['monthlyPass'] as Map<String, dynamic>?;
+    return MapParkingSession(
+      id: json['id'].toString(),
+      brand: json['brand'] as String?,
+      color: json['color'] as String?,
+      ticketName: (ticket?['name'] ?? ticket?['code'] ?? 'Chưa rõ') as String,
+      entryTime: DateTime.tryParse(json['entryTime'] as String? ?? ''),
+      checkedInBy: json['checkedInBy'] as String?,
+      apartmentNumber: registration?['apartmentNumber'] as String?,
+      registeredBy: registration?['registeredBy'] as String?,
+      passNumber: pass?['passNumber'] as String?,
+      passValidFrom: DateTime.tryParse(pass?['validFrom'] as String? ?? ''),
+      passValidUntil: DateTime.tryParse(pass?['validUntil'] as String? ?? ''),
+      passStatus: pass?['status'] as String?,
+    );
+  }
 }
 
 class MapBasement {
@@ -477,7 +538,7 @@ class ParkingSession {
     final t = json['ticket'] as Map<String, dynamic>?;
     return ParkingSession(
       id: json['id'].toString(),
-      licensePlate: json['licensePlate'] as String,
+      licensePlate: formatVietnamesePlate(json['licensePlate'] as String),
       vehicleType: json['vehicleType'] as String,
       areaCode: json['areaCode'] as String,
       spaceCode: json['spaceCode'] as String?,

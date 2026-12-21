@@ -17,21 +17,14 @@ Từ thư mục gốc repo:
 Set-Location BE
 $env:BLUE_MOON_API_PORT = '3000'
 $env:BLUE_MOON_DB_PORT = '55432'
-$compose = @('-p', 'blue-moon-windows-demo', '-f', 'database/local-db/compose.yaml', '--profile', 'app')
+$compose = @('-f', 'database/local-db/compose.yaml', '-f', '../simulator/compose.yaml', '--profile', 'app')
 docker compose @compose up --build -d --wait
 Invoke-RestMethod "http://127.0.0.1:$($env:BLUE_MOON_API_PORT)/health"
 ```
 
-Kết quả phải có `status = ok` và `database = connected`. Nếu cổng đang bận, đổi cổng tương ứng trước khi chạy và dùng cùng cổng API khi build hai app. Mỗi tên Compose project có volume riêng. Dùng tên project mới khi cần diễn tập lại với dữ liệu trống.
+Kết quả phải có `status = ok` và `database = connected`. Lệnh dùng project chung `blue-moon-data-sim`, bao gồm database, backend và Simulator. Nếu cần diễn tập riêng với dữ liệu trống, chọn project và các cổng khác để tránh trùng với stack chung.
 
-Để có bản đồ tầng 6–25 và tài khoản Hùng nhiều căn, chạy thêm một lần trên volume demo mới từ `BE/`:
-
-```powershell
-docker compose @compose cp database/local-db/seed-operation-map-preview.sql db:/tmp/seed-operation-map-preview.sql
-docker compose @compose exec -T db psql -X -U blue_moon -d blue_moon -v ON_ERROR_STOP=1 -f /tmp/seed-operation-map-preview.sql
-```
-
-Dùng `admin` trên Desktop, `hung` trên Android và `lan` cho ca chủ nhà chưa có căn. Xem [mật khẩu và tài khoản mẫu](BE/database/local-db/README.md#dữ-liệu-mẫu). Với Android thật cùng mạng, xem [cấu hình kết nối LAN](BE/README.md#demo-desktop-và-android-qua-lan).
+Seed của volume demo mới đã có 360 căn trên bản đồ tầng 6–25, 120 chủ nhà và 115 xe đang đỗ. Dùng `admin` trên Desktop, `hung` trên Android và `lan` để kiểm tra phạm vi sở hữu căn hộ. Xem [mật khẩu và tài khoản mẫu](BE/database/local-db/README.md#dữ-liệu-mẫu). Với Android thật cùng mạng, xem [cấu hình kết nối LAN](BE/README.md#demo-desktop-và-android-qua-lan).
 
 ## 3. Build và mở hai app
 
@@ -60,9 +53,9 @@ Nếu `adb` chưa có trong `PATH`, dùng `adb.exe` từ thư mục `platform-to
 
 ## 4. Nghiệm thu
 
-1. **Hóa đơn:** Trên Desktop, nhập chỉ số còn thiếu, xem trước rồi phát hành hóa đơn A101 ở kỳ chưa có hóa đơn. Trên Android, đăng nhập `hung` và tạo yêu cầu trả một phần. Công nợ giữ nguyên lúc `PENDING`. Thử nhập số thu vượt mức trên Desktop, rồi xác nhận khoản hợp lệ bằng mã chứng từ giả. Tải lại Android để đối chiếu số đã thu và dư nợ.
+1. **Hóa đơn:** Trên Desktop, nhập chỉ số còn thiếu, xem trước rồi phát hành hóa đơn A0601 ở kỳ chưa có hóa đơn. Trên Android, đăng nhập `hung` và tạo yêu cầu trả một phần. Công nợ giữ nguyên lúc `PENDING`. Thử nhập số thu vượt mức trên Desktop, rồi xác nhận khoản hợp lệ bằng mã chứng từ giả. Tải lại Android để đối chiếu số đã thu và dư nợ.
 2. **Gửi xe:** Check-in một xe có ô, một xe chưa gán ô, rồi check-out. Đối chiếu số chỗ trống, sơ đồ và lịch sử. Dùng fixture API trên DB test riêng để thử ô tạm ngưng và bãi đầy. Nếu có script của thành viên, trỏ nó vào stack demo riêng và ghi kết quả riêng.
-3. **Nhân khẩu:** Với seed bản đồ, `hung` thấy tổng 243 căn, trang chủ hiện tối đa 3 căn. Từ **Xem tất cả 243 căn hộ**, cuộn tới căn cuối và mở đúng chi tiết. Thử `lan` không xem được căn ngoài phạm vi.
+3. **Nhân khẩu:** Với seed mới, `hung` thấy A0601 và có hồ sơ thường trú tại căn này. Mở chi tiết A0601 để đối chiếu với Desktop. Thử `lan` không xem được căn ngoài phạm vi A0602.
 
 Ghi SHA, máy Windows, ID emulator và kết quả từng bước. Giữ ảnh hóa đơn lúc chờ xác nhận và sau khi khoản thu thành công. Để dừng stack và giữ dữ liệu, quay lại terminal ở `BE/` rồi chạy `docker compose @compose down`.
 

@@ -52,6 +52,7 @@ type AddRateInput = {
     unitPrice: Prisma.Decimal;
     effectiveFrom: Date;
     unit: string | null;
+    initialOnly: boolean;
 };
 
 function isRatePeriodConstraint(error: unknown) {
@@ -68,6 +69,13 @@ export async function addFeeRate(input: AddRateInput) {
                 WHERE fee_type_id = ${input.feeTypeId} FOR UPDATE
             `;
             if (locked.length === 0) return { kind: "fee-type-not-found" } as const;
+
+            if (input.initialOnly && await tx.fee_rate.findFirst({
+                where: { fee_type_id: input.feeTypeId },
+                select: { fee_rate_id: true },
+            })) {
+                return { kind: "rate-already-configured" } as const;
+            }
 
             const open = await tx.fee_rate.findFirst({
                 where: { fee_type_id: input.feeTypeId, effective_until: null },

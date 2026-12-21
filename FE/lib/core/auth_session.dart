@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class AuthUser {
@@ -32,7 +33,7 @@ class AuthUser {
   };
 }
 
-class AuthSession {
+class AuthSession extends ChangeNotifier {
   static const _kAccessToken = 'bm_access_token';
   static const _kRefreshToken = 'bm_refresh_token';
   static const _kUserJson = 'bm_user_json';
@@ -69,6 +70,7 @@ class AuthSession {
       accessToken = savedAccess;
       refreshToken = savedRefresh;
       user = parsedUser;
+      notifyListeners();
     } catch (_) {
       await clear();
     }
@@ -82,6 +84,7 @@ class AuthSession {
     accessToken = token;
     refreshToken = refresh;
     user = currentUser;
+    notifyListeners();
 
     return _persist((prefs) async {
       await prefs.setString(_kAccessToken, token);
@@ -98,6 +101,7 @@ class AuthSession {
     accessToken = null;
     refreshToken = null;
     user = null;
+    notifyListeners();
 
     return _persist((prefs) async {
       await prefs.remove(_kAccessToken);

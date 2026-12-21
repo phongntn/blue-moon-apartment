@@ -494,7 +494,7 @@ Các field tiền trả dạng chuỗi số nguyên VND. Trong dòng phí, `quan
 
 - **Quyền.** `ADMIN`.
 - **Request.** Path `apartmentId` và query `period` dạng `YYYY-MM` đều bắt buộc. Kỳ phải từ kỳ hiện tại trở về trước. Body để trống.
-- **Response `200`.** `data` gồm `apartmentId`, `apartmentNumber`, `period`, `invoiceNumber`, `issuedInvoiceId` (ID hoặc `null`), `issuable` (boolean), `missing[]`, `lines[]` và `totalAmount`. Mỗi dòng xem trước có các field của dòng phí trừ `id` và `feeName`. Mỗi phần tử trong `missing[]` gồm `feeCode` và `reason` (`READING_MISSING` hoặc `RATE_MISSING`). API chỉ tính xem trước. Thiếu đầu vào, đã có hóa đơn hoặc không có dòng phí thì `issuable: false`.
+- **Response `200`.** `data` gồm `apartmentId`, `apartmentNumber`, `period`, `invoiceNumber`, `issuedInvoiceId` (ID hoặc `null`), `issuable` (boolean), `missing[]`, `lines[]` và `totalAmount`. Mỗi dòng xem trước có các field của dòng phí trừ `id` và `feeName`. Mỗi phần tử trong `missing[]` gồm `feeCode` và `reason` (`READING_MISSING`, `RATE_MISSING` hoặc `AMOUNT_TOO_LARGE`). API chỉ tính xem trước. Thiếu đầu vào, số tiền vượt giới hạn, đã có hóa đơn hoặc không có dòng phí thì `issuable: false`.
 - **Lỗi.** `400 INVALID_INPUT` cho kỳ hoặc ID lỗi. `404 APARTMENT_NOT_FOUND`.
 
 Vé tháng đủ điều kiện sinh dòng `PARKING_MONTHLY`. Khi `issuedInvoiceId` có giá trị, xem trước trả dòng phí và tổng từ hóa đơn lưu sẵn.
@@ -596,7 +596,7 @@ Ví dụ response `201` của chủ nhà.
 
 - **Quyền.** `ADMIN` xem mọi giao dịch. `HOMEOWNER` xem giao dịch có khoản phân bổ vào căn đang được gán.
 - **Request.** Query `status` tùy chọn nhận `PENDING`, `SUCCEEDED`, `FAILED`, `CANCELLED` hoặc `EXPIRED`. Body để trống.
-- **Response `200`.** `data[]` là danh sách `Payment` theo phạm vi, mới nhất trước. Bộ lọc khớp trạng thái lưu trong database. Giao dịch lưu là `PENDING` nhưng đã quá hạn có thể xuất hiện khi lọc `PENDING` với giá trị `status: "EXPIRED"` trong response.
+- **Response `200`.** `data[]` là danh sách `Payment` theo phạm vi, mới nhất trước. Bộ lọc `PENDING` chỉ trả các giao dịch còn thời hạn giữ. Bộ lọc `EXPIRED` gồm giao dịch đã lưu trạng thái hết hạn và các giao dịch `PENDING` đã quá hạn giữ.
 - **Lỗi.** `400 INVALID_INPUT` khi `status` sai giá trị.
 
 ### `GET /payments/{paymentId}`
@@ -611,7 +611,7 @@ Ví dụ response `201` của chủ nhà.
 - **Quyền.** `ADMIN`.
 - **Request.** Path bắt buộc `paymentId`. Body bắt buộc `providerReference`, chuỗi từ 1 đến 150 ký tự sau khi bỏ khoảng trắng hai đầu. Dùng mã giao dịch ngân hàng hoặc số phiếu thu tiền mặt tương ứng với phương thức.
 - **Response `200`.** `data` là `Payment` với `status: "SUCCEEDED"`, `confirmedAt` và `resolvedBy`. Gửi lại cùng mã trả giao dịch đã xác nhận.
-- **Lỗi.** `404 PAYMENT_NOT_FOUND`. `409` gồm `PAYMENT_ALREADY_CONFIRMED` (đã dùng mã khác), `PROVIDER_REFERENCE_USED` (mã đã dùng cho giao dịch khác cùng phương thức), `PAYMENT_NOT_PENDING`, `PAYMENT_EXPIRED` hoặc `EXCEEDS_OUTSTANDING`.
+- **Lỗi.** `404 PAYMENT_NOT_FOUND`. `409` gồm `PAYMENT_ALREADY_CONFIRMED` (đã dùng mã khác), `PROVIDER_REFERENCE_USED` (mã đã dùng cho giao dịch khác cùng phương thức), `PAYMENT_NOT_PENDING`, `PAYMENT_EXPIRED`, `INVOICE_NOT_PAYABLE` hoặc `EXCEEDS_OUTSTANDING`.
 
 ### `POST /payments/{paymentId}/reject`
 
@@ -959,7 +959,7 @@ Ví dụ request khi kỹ thuật viên phát hiện thiết bị hỏng.
 
 - **Quyền.** `ADMIN`, `GUARD`.
 - **Request.** Query tùy chọn `open=true` cho lượt chưa ra, `open=false` cho lượt đã ra, `areaId` để lọc theo khu và `licensePlate` để lọc theo biển số. Không cần body. Ví dụ `/parking-sessions?open=true&licensePlate=30A12345`.
-- **Response.** `200` với `data` là mảng `ParkingSession`, tối đa 200 lượt mới nhất khớp bộ lọc.
+- **Response.** `200` với `data` là mảng `ParkingSession`, tối đa 200 lượt có hoạt động mới nhất khớp bộ lọc. Khi `open=true`, trả toàn bộ lượt đang gửi.
 - **Lỗi.** `400 INVALID_INPUT` khi giá trị query sai.
 
 ### `POST /parking-sessions/check-in`

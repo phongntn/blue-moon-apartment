@@ -51,28 +51,32 @@ function laterReading(tx: Tx, apartmentId: bigint, utilityType: string, period: 
 
 type ListFilters = { utilityType: string | null; from: Date | null; to: Date | null };
 
-export function listReadings(apartmentId: bigint, scope: ApartmentScope, filters: ListFilters) {
+export function listReadings(apartmentId: bigint | null, scope: ApartmentScope, filters: ListFilters) {
     return prisma.$transaction(async (tx) => {
-        const apartment = await tx.apartment.findUnique({
-            where: { apartment_id: apartmentId },
-            select: { apartment_id: true },
-        });
-        if (!apartment) return { kind: "apartment-not-found" } as const;
-        if (scope.kind === "homeowner") {
-            const owner = await findCurrentOwnershipForApartment(apartmentId, new Date(), tx);
-            if (owner?.homeowner_account_id !== scope.accountId) return { kind: "apartment-not-found" } as const;
+        if (apartmentId !== null) {
+            const apartment = await tx.apartment.findUnique({
+                where: { apartment_id: apartmentId },
+                select: { apartment_id: true },
+            });
+            if (!apartment) return { kind: "apartment-not-found" } as const;
+            if (scope.kind === "homeowner") {
+                const owner = await findCurrentOwnershipForApartment(apartmentId, new Date(), tx);
+                if (owner?.homeowner_account_id !== scope.accountId) return { kind: "apartment-not-found" } as const;
+            }
+        } else if (scope.kind !== "admin") {
+            return { kind: "forbidden" } as const;
         }
 
         const rows = await tx.utility_reading.findMany({
             where: {
-                apartment_id: apartmentId,
+                ...(apartmentId !== null ? { apartment_id: apartmentId } : {}),
                 ...(filters.utilityType ? { utility_type: filters.utilityType } : {}),
                 billing_period: {
                     ...(filters.from ? { gte: filters.from } : {}),
                     ...(filters.to ? { lte: filters.to } : {}),
                 },
             },
-            orderBy: [{ billing_period: "desc" }, { utility_type: "asc" }],
+            orderBy: [{ billing_period: "desc" }, { apartment_id: "asc" }, { utility_type: "asc" }],
             select: readingSelect,
         });
         return { kind: "ok", rows } as const;

@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:fire_alert_ui/fire_alert_ui.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../../core/api_client.dart';
 import 'floor_plan.dart';
@@ -20,11 +22,22 @@ class _OperationMapViewState extends State<OperationMapView> {
   final _floorScroll = ScrollController();
   int _floor = _firstFloor;
   late Future<MapFloor> _floorData;
+  Set<String>? _activeFireIds;
 
   @override
   void initState() {
     super.initState();
     _floorData = _loadFloor(_floor);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final activeIds = FireAlertScope.activeIdsOf(context);
+    if (_activeFireIds != null && !setEquals(activeIds, _activeFireIds)) {
+      _floorData = _loadFloor(_floor);
+    }
+    _activeFireIds = activeIds;
   }
 
   @override
@@ -45,6 +58,29 @@ class _OperationMapViewState extends State<OperationMapView> {
       _floor = floor;
       _floorData = _loadFloor(floor);
     });
+  }
+
+  Future<void> _openDevice(MapDevice device) async {
+    final simulate = await showDialog<bool>(
+      context: context,
+      builder: (_) => DeviceMapDialog(device: device),
+    );
+    if (simulate != true || !mounted) return;
+    try {
+      await widget.apiClient.post(
+        '/fire-alerts/simulate',
+        body: {'facilityCode': device.code},
+      );
+      if (mounted) _selectFloor(_floor);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Không thể tạo sự kiện báo cháy mô phỏng.'),
+          ),
+        );
+      }
+    }
   }
 
   @override
@@ -225,10 +261,7 @@ class _OperationMapViewState extends State<OperationMapView> {
                         apartment: apartment,
                       ),
                     ),
-                    onDeviceTap: (device) => showDialog<void>(
-                      context: context,
-                      builder: (_) => DeviceMapDialog(device: device),
-                    ),
+                    onDeviceTap: _openDevice,
                   ),
                   const Divider(height: 26, color: _line),
                   const _MapLegend(),

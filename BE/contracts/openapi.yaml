@@ -252,6 +252,7 @@ paths:
                 Chỉ ADMIN. Sơ đồ có 78 ô ở B1, 78 ô ở B2 và 75 ô ở B3.
                 Tọa độ là góc trên trái của ô trên mặt bằng FE-Admin, với khung rộng 900 đơn vị.
                 Các ô đã ngừng sử dụng vĩnh viễn vẫn giữ lịch sử nhưng không xuất hiện trong spaces.
+                Ô có xe trả thêm thông tin xe và lượt gửi đang mở, gồm đăng ký và vé tháng nếu có.
             responses:
                 "200":
                     description: Sức chứa, lượt xe đang mở và vị trí ô đỗ theo tầng hầm
@@ -276,13 +277,43 @@ paths:
                                                     type: array
                                                     items:
                                                         type: object
-                                                        required: [code, x, y, status, licensePlate]
+                                                        required: [code, x, y, status, licensePlate, session]
                                                         properties:
                                                             code: { type: string, example: C01 }
                                                             x: { type: number }
                                                             y: { type: number }
                                                             status: { type: string, enum: [UNRECORDED, OCCUPIED, OUT_OF_SERVICE] }
                                                             licensePlate: { type: [string, "null"] }
+                                                            session:
+                                                                type: [object, "null"]
+                                                                required: [id, vehicleType, brand, color, ticket, entryTime, checkedInBy, registration, monthlyPass]
+                                                                properties:
+                                                                    id: { type: string }
+                                                                    vehicleType: { type: string, enum: [CAR] }
+                                                                    brand: { type: [string, "null"] }
+                                                                    color: { type: [string, "null"] }
+                                                                    ticket:
+                                                                        type: object
+                                                                        required: [code, name]
+                                                                        properties:
+                                                                            code: { type: string }
+                                                                            name: { type: string }
+                                                                    entryTime: { type: string, format: date-time }
+                                                                    checkedInBy: { type: string }
+                                                                    registration:
+                                                                        type: [object, "null"]
+                                                                        required: [apartmentNumber, registeredBy]
+                                                                        properties:
+                                                                            apartmentNumber: { type: string }
+                                                                            registeredBy: { type: string }
+                                                                    monthlyPass:
+                                                                        type: [object, "null"]
+                                                                        required: [passNumber, validFrom, validUntil, status]
+                                                                        properties:
+                                                                            passNumber: { type: string }
+                                                                            validFrom: { type: string, format: date-time }
+                                                                            validUntil: { type: string, format: date-time }
+                                                                            status: { type: string }
                 "401": { $ref: "#/components/responses/Unauthorized" }
                 "403": { $ref: "#/components/responses/Forbidden" }
                 "500": { $ref: "#/components/responses/InternalError" }
@@ -1097,6 +1128,10 @@ paths:
                                 unit:
                                     type: string
                                     description: Chỉ bắt buộc với đơn giá đầu tiên. Đơn giá sau dùng lại đơn vị đang có.
+                                initialOnly:
+                                    type: boolean
+                                    default: false
+                                    description: Chỉ tạo khi loại phí chưa có đơn giá nào.
             responses:
                 "200":
                     description: Đơn giá này đã được lưu trước đó
@@ -1119,11 +1154,47 @@ paths:
                 "409":
                     description: >-
                         RATE_PERIOD_CONFLICT khi ngày bắt đầu không sau đơn giá đang mở;
-                        RATE_PERIOD_INVOICED khi đã có hóa đơn ISSUED dùng loại phí này từ kỳ đó.
+                        RATE_PERIOD_INVOICED khi đã có hóa đơn ISSUED dùng loại phí này từ kỳ đó;
+                        RATE_ALREADY_CONFIGURED khi initialOnly được bật và đã có đơn giá.
                     content:
                         application/json:
                             schema: { $ref: "#/components/schemas/Error" }
                 "413": { $ref: "#/components/responses/PayloadTooLarge" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /utility-readings:
+        get:
+            operationId: listAllUtilityReadings
+            tags: [Utility readings]
+            summary: Tra cứu chỉ số điện nước của tất cả căn hộ
+            description: Chỉ ADMIN. Trả các chỉ số hiện có của tất cả căn hộ, kỳ mới nhất trước.
+            parameters:
+                - name: utilityType
+                  in: query
+                  schema: { $ref: "#/components/schemas/UtilityType" }
+                - name: from
+                  in: query
+                  description: Kỳ đầu, dạng YYYY-MM
+                  schema: { type: string, example: "2026-01" }
+                - name: to
+                  in: query
+                  description: Kỳ cuối, dạng YYYY-MM
+                  schema: { type: string, example: "2026-12" }
+            responses:
+                "200":
+                    description: Danh sách chỉ số theo căn hộ
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/UtilityReading" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
                 "500": { $ref: "#/components/responses/InternalError" }
 
     /apartments/{apartmentId}/utility-readings:
@@ -1439,6 +1510,103 @@ paths:
                             schema: { $ref: "#/components/schemas/Error" }
                 "500": { $ref: "#/components/responses/InternalError" }
 
+    /fire-alerts/active:
+        get:
+            operationId: listActiveFireAlerts
+            tags: [Alerts]
+            summary: Lấy các sự kiện báo cháy đang mở
+            description: ADMIN và HOMEOWNER xem cảnh báo cháy của tòa nhà. Chỉ trả sự kiện đã phát hiện, có cảnh báo FIRE chưa được xử lý.
+            responses:
+                "200":
+                    description: Các sự kiện báo cháy đang hoạt động
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/ActiveFireAlert" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /fire-alerts/{id}/resolve:
+        post:
+            operationId: resolveFireAlert
+            tags: [Alerts]
+            summary: Xác nhận đã xử lý cảnh báo cháy
+            description: Chỉ ADMIN. Kết thúc các cảnh báo FIRE của sự kiện, lưu thời điểm xử lý. Gửi lại cùng ID trả thời điểm đã lưu.
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema: { $ref: "#/components/schemas/BlueMoonId" }
+            responses:
+                "200":
+                    description: Cảnh báo đã được xử lý
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: object
+                                        required: [id, resolvedAt]
+                                        properties:
+                                            id: { $ref: "#/components/schemas/BlueMoonId" }
+                                            resolvedAt: { type: string, format: date-time }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: FIRE_ALERT_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
+    /fire-alerts/simulate:
+        post:
+            operationId: simulateFireAlert
+            tags: [Alerts]
+            summary: Tạo sự kiện báo cháy mô phỏng từ một thiết bị
+            description: Chỉ ADMIN. Tạo sự kiện mô phỏng và cảnh báo FIRE trong ứng dụng, phục vụ kiểm thử.
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [facilityCode]
+                            properties:
+                                facilityCode: { type: string, example: BC-06-01 }
+            responses:
+                "201":
+                    description: Đã tạo sự kiện mô phỏng
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: object
+                                        required: [id]
+                                        properties:
+                                            id: { $ref: "#/components/schemas/BlueMoonId" }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404":
+                    description: FIRE_FACILITY_NOT_FOUND
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
     /alerts:
         get:
             operationId: listMyAlerts
@@ -1587,6 +1755,7 @@ paths:
                 - name: status
                   in: query
                   schema: { type: string, enum: [PENDING, SUCCEEDED, FAILED, CANCELLED, EXPIRED] }
+                  description: PENDING chỉ gồm các giao dịch còn hạn giữ. EXPIRED gồm cả giao dịch PENDING đã quá hạn.
             responses:
                 "200":
                     description: Giao dịch mới nhất trước
@@ -1668,7 +1837,7 @@ paths:
                             schema: { $ref: "#/components/schemas/Error" }
                 "409":
                     description: >-
-                        PAYMENT_ALREADY_CONFIRMED khi đã xác nhận bằng mã khác; PROVIDER_REFERENCE_USED; PAYMENT_NOT_PENDING; PAYMENT_EXPIRED; EXCEEDS_OUTSTANDING.
+                        PAYMENT_ALREADY_CONFIRMED khi đã xác nhận bằng mã khác; PROVIDER_REFERENCE_USED; PAYMENT_NOT_PENDING; PAYMENT_EXPIRED; EXCEEDS_OUTSTANDING; INVOICE_NOT_PAYABLE.
                     content:
                         application/json:
                             schema: { $ref: "#/components/schemas/Error" }
@@ -2365,6 +2534,50 @@ paths:
                 "403": { $ref: "#/components/responses/OperationForbidden" }
                 "500": { $ref: "#/components/responses/InternalError" }
 
+    /parking-vehicles:
+        post:
+            operationId: ensureParkingVehicleDetails
+            tags: [Parking]
+            summary: Ghi nhận thông tin ô tô theo biển số
+            description: Chỉ ADMIN. Tạo hồ sơ xe mới hoặc bổ sung hãng và màu còn thiếu cho biển số đã có. Giữ nguyên các giá trị đã ghi nhận.
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [licensePlate, brand, color]
+                            properties:
+                                licensePlate: { type: string, example: 30A-200.01 }
+                                brand: { type: string, maxLength: 100, example: Toyota }
+                                color: { type: string, maxLength: 50, example: Trắng }
+            responses:
+                "200":
+                    description: Thông tin xe được lưu
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: object
+                                        required: [licensePlate, vehicleType, brand, color]
+                                        properties:
+                                            licensePlate: { type: string }
+                                            vehicleType: { type: string, const: CAR }
+                                            brand: { type: string }
+                                            color: { type: string }
+                "400": { $ref: "#/components/responses/FieldErrors" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "409":
+                    description: Biển số đã được ghi nhận cho loại phương tiện khác (VEHICLE_TYPE_MISMATCH).
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/Error" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
     /parking-registrations:
         post:
             operationId: registerVehicle
@@ -2627,7 +2840,7 @@ paths:
             tags: [Parking]
             summary: Lượt gửi xe
             description: >-
-                ADMIN, GUARD. Tối đa 200 lượt mới nhất.
+                ADMIN, GUARD. Tối đa 200 lượt có hoạt động mới nhất. Khi open=true, trả toàn bộ lượt đang gửi. Sắp xếp giảm dần theo thời điểm ra nếu đã kết thúc hoặc thời điểm vào nếu đang gửi.
             parameters:
                 - name: open
                   in: query
@@ -3140,7 +3353,7 @@ components:
                         required: [feeCode, reason]
                         properties:
                             feeCode: { type: string }
-                            reason: { type: string, enum: [READING_MISSING, RATE_MISSING] }
+                            reason: { type: string, enum: [READING_MISSING, RATE_MISSING, AMOUNT_TOO_LARGE] }
                 lines:
                     type: array
                     items: { $ref: "#/components/schemas/InvoiceLine" }
@@ -3519,6 +3732,19 @@ components:
                         id: { $ref: "#/components/schemas/BlueMoonId" }
                         status: { type: string, enum: [OPERATIONAL, MAINTENANCE, BROKEN, OUT_OF_SERVICE] }
                         changedAt: { type: string, format: date-time }
+        ActiveFireAlert:
+            type: object
+            required: [id, eventReference, sourceReference, location, detectedAt, isSimulated, title, message, severity]
+            properties:
+                id: { $ref: "#/components/schemas/BlueMoonId" }
+                eventReference: { type: string }
+                sourceReference: { type: string }
+                location: { type: string }
+                detectedAt: { type: string, format: date-time }
+                isSimulated: { type: boolean }
+                title: { type: string }
+                message: { type: string }
+                severity: { type: string, enum: [INFO, WARNING, CRITICAL] }
         OperationMapFireAlert:
             type: object
             required: [id, title, severity, eventReference, facilityCode, detectedAt, isSimulated]

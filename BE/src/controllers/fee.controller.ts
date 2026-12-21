@@ -26,6 +26,8 @@ export const createFeeRateController: AuthenticatedHandler = async (request, res
             return sendError(response, 400, "INVALID_INPUT", "Fee rate details are invalid.", result.fields);
         case "fee-type-not-found":
             return sendError(response, 404, "FEE_TYPE_NOT_FOUND", "Fee type was not found.");
+        case "rate-already-configured":
+            return sendError(response, 409, "RATE_ALREADY_CONFIGURED", "This fee type already has rates.");
         case "rate-start-conflict":
             return sendError(
                 response, 409, "RATE_PERIOD_CONFLICT",

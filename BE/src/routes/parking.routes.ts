@@ -3,6 +3,7 @@ import {
     checkInController,
     checkOutController,
     createPassController,
+    ensureVehicleDetailsController,
     listAreasController,
     listAreaSpacesController,
     listRegistrationsController,
@@ -19,6 +20,7 @@ export function createParkingRouter(authService: AuthService) {
     const requireAuth = createRequireAuth(authService);
     const parseBody = express.json({ limit: "8kb" });
 
+    router.post("/parking-vehicles", disableCaching, requireAuth, parseBody, ensureVehicleDetailsController);
     router.post("/parking-registrations", disableCaching, requireAuth, parseBody, registerVehicleController);
     router.get("/parking-registrations", disableCaching, requireAuth, listRegistrationsController);
     router.post("/parking-registrations/:registrationId/review", disableCaching, requireAuth, parseBody, reviewRegistrationController);

@@ -1,3 +1,8 @@
+String formatVietnamesePlate(String plate) {
+  final match = RegExp(r'^(\d{2}[A-Z])(\d{3})(\d{2})$').firstMatch(plate);
+  return match == null ? plate : '${match[1]}-${match[2]}.${match[3]}';
+}
+
 class ParkingVehicle {
   final String licensePlate;
   final String vehicleType; // CAR | MOTORBIKE
@@ -15,7 +20,7 @@ class ParkingVehicle {
 
   factory ParkingVehicle.fromJson(Map<String, dynamic> json) {
     return ParkingVehicle(
-      licensePlate: (json['licensePlate'] as String?) ?? '',
+      licensePlate: formatVietnamesePlate((json['licensePlate'] as String?) ?? ''),
       vehicleType: (json['vehicleType'] as String?) ?? 'MOTORBIKE',
       brand: json['brand'] as String?,
       color: json['color'] as String?,

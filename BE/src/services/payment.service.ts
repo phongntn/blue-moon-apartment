@@ -36,13 +36,13 @@ function parseMoney(value: unknown) {
  * Homeowners only see allocations of apartments they own now, so a payment
  * that also covered another apartment does not reveal it.
  */
-function paymentData(row: PaymentRow, allowed: bigint[] | null) {
+function paymentData(row: PaymentRow, allowed: bigint[] | null, now = new Date()) {
     const allocations = row.payment_allocation.filter(
         (a) => allowed === null || (a.invoice.apartment_id !== null && allowed.includes(a.invoice.apartment_id)),
     );
     const fullyVisible = allocations.length === row.payment_allocation.length;
     const visibleAmount = allocations.reduce((sum, a) => sum.plus(a.allocated_amount), new Prisma.Decimal(0));
-    const status = row.status === "PENDING" && !isActiveHold(row, new Date()) ? "EXPIRED" : row.status;
+    const status = row.status === "PENDING" && !isActiveHold(row, now) ? "EXPIRED" : row.status;
 
     return {
         id: row.payment_id.toString(),
@@ -107,6 +107,9 @@ export async function startPayment(user: UserProfile, body: unknown) {
             if (!amount) fields.push({ field: `allocations[${index}].amount`, reason: "INVALID_AMOUNT" });
             if (invoiceId !== null && amount) allocations.push({ invoiceId, amount });
         });
+    }
+    if (allocations.reduce((sum, a) => sum.plus(a.amount), new Prisma.Decimal(0)).gte("10000000000000000")) {
+        fields.push({ field: "allocations", reason: "TOTAL_AMOUNT_TOO_LARGE" });
     }
     if (fields.length > 0 || !reference) return { kind: "invalid-input", fields } as const;
 
@@ -192,8 +195,8 @@ export async function getPayments(user: UserProfile, query: Record<string, unkno
         return { kind: "invalid-input", fields: [{ field: "status", reason: "INVALID_VALUE" }] } as const;
     }
 
-    const { rows, allowed } = await listPayments(scope, status as string | null);
-    return { kind: "ok", data: rows.map((row) => paymentData(row, allowed)) } as const;
+    const { rows, allowed, now } = await listPayments(scope, status as string | null);
+    return { kind: "ok", data: rows.map((row) => paymentData(row, allowed, now)) } as const;
 }
 
 export async function getPayment(user: UserProfile, rawPaymentId: unknown) {

@@ -173,7 +173,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('29A12345'), findsOneWidget);
+      expect(find.textContaining('29A-123.45'), findsOneWidget);
       expect(find.text('Đã duyệt'), findsOneWidget);
       expect(
         find.text('VT-202612-001 (01/12/2026 → 31/12/2026)'),
@@ -214,7 +214,7 @@ void main() {
 
       expect(submittedPayload?['licensePlate'], '30a-888.99');
       expect(submittedPayload?['vehicleType'], 'CAR');
-      expect(find.text('30A88899 · Căn A101'), findsOneWidget);
+      expect(find.text('30A-888.99 · Căn A101'), findsOneWidget);
       expect(find.text('Chờ duyệt'), findsOneWidget);
     },
   );

@@ -4,22 +4,47 @@ param(
     [switch] $Once,
     [string[]] $Table = @(),
     [ValidatePattern('^[a-z0-9][a-z0-9_-]*$')] [string] $ComposeProject,
-    [switch] $Summary
+    [switch] $Summary,
+    [switch] $Billing,
+    [ValidateNotNullOrEmpty()] [string] $Apartment = 'A0601',
+    [ValidatePattern('^\d{4}-(0[1-9]|1[0-2])$')] [string] $Period
 )
 
 $ErrorActionPreference = 'Stop'
-$defaultProject = 'blue-moon-db-local'
-if (-not $ComposeProject) {
-    $backends = @(docker ps --filter 'label=com.docker.compose.service=backend' --format '{{.Names}}|{{.Ports}}')
-    if ($LASTEXITCODE -ne 0) { throw 'Could not identify the Blue Moon backend.' }
-    $defaultBackends = @($backends | Where-Object { $_ -match '^blue-moon-[a-z0-9_-]+\|.*(?:127\.0\.0\.1|0\.0\.0\.0|\[::\]):3000->3000/tcp' })
+if ($Billing -and ($Summary -or $Table.Count -gt 0)) {
+    throw 'Use -Billing separately from -Table and -Summary.'
+}
+if (-not $Billing -and ($PSBoundParameters.ContainsKey('Apartment') -or $PSBoundParameters.ContainsKey('Period'))) {
+    throw 'Use -Billing with -Apartment or -Period.'
+}
+$defaultProject = 'blue-moon-data-sim'
+if (-not $ComposeProject -and -not $PSBoundParameters.ContainsKey('Port')) {
     $ComposeProject = $defaultProject
-    if ($defaultBackends.Count -eq 1) {
-        $backendName = ($defaultBackends[0] -split '\|', 2)[0]
-        $labelsJson = docker inspect $backendName --format '{{json .Config.Labels}}'
-        if ($LASTEXITCODE -ne 0) { throw "Could not read labels for $backendName." }
-        $backendProject = (ConvertFrom-Json -InputObject $labelsJson).'com.docker.compose.project'
-        if ($backendProject -match '^blue-moon-[a-z0-9_-]+$') { $ComposeProject = $backendProject }
+}
+if (-not $ComposeProject) {
+    $databaseNames = @(docker ps -a --filter 'label=com.docker.compose.service=db' --format '{{.Names}}')
+    if ($LASTEXITCODE -ne 0) { throw 'Could not identify Blue Moon databases.' }
+    $portProjects = @()
+    if ($databaseNames.Count -gt 0) {
+        # HostConfig retains the published port even when a Compose container is stopped.
+        $databaseInfo = @(docker inspect --format '{{.State.Running}}|{{json .HostConfig.PortBindings}}|{{json .Config.Labels}}' $databaseNames)
+        if ($LASTEXITCODE -ne 0) { throw 'Could not inspect Blue Moon database port bindings.' }
+        $portProjects = @($databaseInfo | ForEach-Object {
+            $runningState, $bindingsJson, $labelsJson = $_ -split '\|', 3
+            $project = (ConvertFrom-Json -InputObject $labelsJson).'com.docker.compose.project'
+            $bindings = (ConvertFrom-Json -InputObject $bindingsJson).'5432/tcp'
+            if ($project -match '^blue-moon-[a-z0-9_-]+$' -and @($bindings | Where-Object { $_.HostPort -eq [string]$Port }).Count -gt 0) {
+                [pscustomobject]@{ Project = $project; Running = ($runningState -eq 'true') }
+            }
+        })
+    }
+    $runningProjects = @($portProjects | Where-Object Running | Select-Object -ExpandProperty Project -Unique)
+    $candidateProjects = if ($runningProjects.Count -gt 0) { $runningProjects } else { @($portProjects | Select-Object -ExpandProperty Project -Unique) }
+    $candidateProjects = @($candidateProjects | Where-Object { $_ })
+    if ($candidateProjects.Count -gt 1) { throw "Multiple Blue Moon databases are configured for port $Port. Use -ComposeProject." }
+    if ($candidateProjects.Count -eq 1) { $ComposeProject = $candidateProjects[0] }
+    else {
+        throw "No Blue Moon database is configured for port $Port. Start the intended Compose project or use -ComposeProject."
     }
 }
 $volume = "${ComposeProject}_postgres_data"
@@ -57,6 +82,7 @@ const serialize = (_key, value) => typeof value === "bigint" ? value.toString() 
 const tableFilter = new Set(JSON.parse(process.env.BLUE_MOON_WATCH_TABLES ?? "[]"));
 const once = process.env.BLUE_MOON_WATCH_ONCE === "1";
 const summary = process.env.BLUE_MOON_WATCH_SUMMARY === "1";
+const billing = JSON.parse(process.env.BLUE_MOON_WATCH_BILLING ?? "null");
 const interactive = !once && process.stdin.isTTY && process.stdout.isTTY;
 const columns = () => process.stdout.columns || 120;
 const pageHeight = () => Math.max(1, (process.stdout.rows || 24) - 3);
@@ -158,6 +184,46 @@ async function readDatabase() {
   }, { isolationLevel: "RepeatableRead", timeout: 60_000 });
 }
 
+async function readBilling() {
+  const { previewInvoice } = await import("file:///app/src/services/invoice.service.ts");
+  const { currentPeriod, formatPeriod } = await import("file:///app/src/utils/inputs.ts");
+  const period = billing.period || formatPeriod(currentPeriod());
+  const apartment = await prisma.apartment.findUnique({
+    where: { apartment_number: billing.apartment },
+    select: { apartment_id: true },
+  });
+  if (!apartment) throw new Error(`Apartment ${billing.apartment} was not found`);
+
+  const result = await previewInvoice({ role: "ADMIN" }, apartment.apartment_id.toString(), { period });
+  if (result.kind !== "ok") {
+    const detail = result.fields?.map(({ field, reason }) => `${field}: ${reason}`).join(", ");
+    throw new Error(`Invoice preview failed: ${detail || result.kind}`);
+  }
+
+  const preview = result.data;
+  const status = preview.issuedInvoiceId !== null ? "ALREADY_EXISTS"
+    : preview.issuable ? "READY"
+    : preview.missing.length > 0 ? "MISSING_INPUTS" : "NOTHING_TO_BILL";
+  const invoice = [{
+    apartment: preview.apartmentNumber,
+    period: preview.period,
+    invoice_number: preview.invoiceNumber,
+    status,
+    preview_total_vnd: preview.totalAmount,
+    existing_invoice_id: preview.issuedInvoiceId,
+  }];
+  const charges = preview.lines.map(({ feeCode, quantity, unit, unitPrice, amount }) => ({
+    fee_code: feeCode, quantity, unit, unit_price_vnd: unitPrice, amount_vnd: amount,
+  }));
+  const missing = preview.missing.map(({ feeCode, reason }) => ({ fee_code: feeCode, reason }));
+
+  return [
+    { table: "invoice_preview", rows: invoice, count: BigInt(invoice.length) },
+    { table: "missing_inputs", rows: missing, count: BigInt(missing.length) },
+    { table: "charges", rows: charges, count: BigInt(charges.length) },
+  ];
+}
+
 let title = databaseLabel + " | Reading database...";
 let data = [];
 let lines = [];
@@ -183,7 +249,7 @@ function render() {
     lines = populated.length ? tableLines(populated, columns(), false) : ["No tables contain records."];
   } else {
     for (const { table, count, rows } of data) {
-      if (count === 0n && tableFilter.size === 0) continue;
+      if (count === 0n && tableFilter.size === 0 && !billing) continue;
       if (lines.length) lines.push("");
       lines.push(`${cellText("table_name", table)} (${count})`);
       for (const line of tableLines(rows, columns())) lines.push(line);
@@ -221,13 +287,15 @@ try {
   }
   do {
     try {
-      data = await readDatabase();
+      data = billing ? await readBilling() : await readDatabase();
       const snapshot = JSON.stringify(data, serialize);
       if (snapshot !== previous || previousError) {
         const emptyCount = data.filter(({ count }) => count === 0n).length;
         const count = data.reduce((total, item) => total + item.count, 0n);
         const time = new Date().toLocaleString("vi-VN", { timeZone: "Asia/Bangkok" });
-        title = `${databaseLabel} | [${time}] ${data.length} tables | ${count} records | ${emptyCount} empty`;
+        title = billing
+          ? `${databaseLabel} | [${time}] Billing preview | ${billing.apartment}`
+          : `${databaseLabel} | [${time}] ${data.length} tables | ${count} records | ${emptyCount} empty`;
         render();
         previous = snapshot;
       }
@@ -266,12 +334,13 @@ $previousInterval = $env:BLUE_MOON_WATCH_INTERVAL
 $previousOnce = $env:BLUE_MOON_WATCH_ONCE
 $previousSummary = $env:BLUE_MOON_WATCH_SUMMARY
 $previousTables = $env:BLUE_MOON_WATCH_TABLES
+$previousBilling = $env:BLUE_MOON_WATCH_BILLING
 $previousLabel = $env:BLUE_MOON_WATCH_LABEL
 try {
     if ($ownsDatabase) {
         $dbImage = docker inspect $source --format '{{.Image}}'
         if ($LASTEXITCODE -ne 0) { throw 'Could not find the local PostgreSQL image.' }
-        $container = if ($ComposeProject -eq $defaultProject) { 'blue-moon-watch-db' } else { "${ComposeProject}-watch-db" }
+        $container = "${ComposeProject}-watch-db"
         $previousPostgresPassword = $env:POSTGRES_PASSWORD
         $env:POSTGRES_PASSWORD = $settings.POSTGRES_PASSWORD
         try {
@@ -293,7 +362,9 @@ try {
 
     $portsJson = docker inspect $container --format '{{json .NetworkSettings.Ports}}'
     if ($LASTEXITCODE -ne 0) { throw "Could not check the database endpoint for $container." }
-    $binding = (ConvertFrom-Json -InputObject $portsJson).'5432/tcp' | Select-Object -First 1
+    $bindings = @((ConvertFrom-Json -InputObject $portsJson).'5432/tcp')
+    $binding = $bindings | Where-Object { $_.HostPort -eq [string]$Port } | Select-Object -First 1
+    if (-not $binding) { $binding = $bindings | Select-Object -First 1 }
     $endpoint = if ($binding) { "$($binding.HostIp):$($binding.HostPort)" }
     $encodedPassword = [uri]::EscapeDataString($settings.POSTGRES_PASSWORD)
     $env:DATABASE_URL = "postgresql://blue_moon:${encodedPassword}@127.0.0.1:5432/blue_moon?application_name=$client"
@@ -301,11 +372,14 @@ try {
     $env:BLUE_MOON_WATCH_ONCE = if ($Once) { '1' } else { '0' }
     $env:BLUE_MOON_WATCH_SUMMARY = if ($Summary) { '1' } else { '0' }
     $env:BLUE_MOON_WATCH_TABLES = ConvertTo-Json -InputObject $Table -Compress
-    $env:BLUE_MOON_WATCH_LABEL = if ($endpoint) { "Blue Moon $endpoint" } else { "Blue Moon $ComposeProject" }
+    $env:BLUE_MOON_WATCH_BILLING = if ($Billing) {
+        ConvertTo-Json -InputObject @{ apartment = $Apartment.Trim().ToUpperInvariant(); period = $Period } -Compress
+    } else { 'null' }
+    $env:BLUE_MOON_WATCH_LABEL = if ($endpoint) { "Blue Moon $ComposeProject | $endpoint" } else { "Blue Moon $ComposeProject" }
     Write-Host "Blue Moon | $volume | $endpoint"
     $dockerArgs = @('run', '--rm', '--name', $client, '--log-driver', 'none', '--network', "container:$container",
         '--env', 'DATABASE_URL', '--env', 'BLUE_MOON_WATCH_INTERVAL', '--env', 'BLUE_MOON_WATCH_ONCE',
-        '--env', 'BLUE_MOON_WATCH_SUMMARY', '--env', 'BLUE_MOON_WATCH_TABLES', '--env', 'BLUE_MOON_WATCH_LABEL',
+        '--env', 'BLUE_MOON_WATCH_SUMMARY', '--env', 'BLUE_MOON_WATCH_TABLES', '--env', 'BLUE_MOON_WATCH_BILLING', '--env', 'BLUE_MOON_WATCH_LABEL',
         '--workdir', '/app', '--entrypoint', 'node')
     if (-not $Once -and -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected) {
         $scriptUrl = 'data:text/javascript;base64,' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($query))
@@ -320,6 +394,7 @@ try {
     $env:BLUE_MOON_WATCH_ONCE = $previousOnce
     $env:BLUE_MOON_WATCH_SUMMARY = $previousSummary
     $env:BLUE_MOON_WATCH_TABLES = $previousTables
+    $env:BLUE_MOON_WATCH_BILLING = $previousBilling
     $env:BLUE_MOON_WATCH_LABEL = $previousLabel
     $runningClients = @(docker ps --filter "name=^/${client}$" --format '{{.Names}}')
     if ($runningClients -contains $client) {

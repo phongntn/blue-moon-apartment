@@ -151,7 +151,7 @@ class _AnnouncementsViewState extends State<AnnouncementsView> {
                   ),
                   SizedBox(height: 4),
                   Text(
-                    'Tạo nháp, đăng thông báo toàn tòa hoặc theo căn hộ và lưu trữ (ANNC-01).',
+                    'Tạo nháp, đăng thông báo toàn tòa hoặc theo căn hộ và lưu trữ.',
                     style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                   ),
                 ],

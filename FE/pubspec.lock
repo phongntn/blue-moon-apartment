@@ -105,6 +105,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "7.0.1"
+  fire_alert_ui:
+    dependency: "direct main"
+    description:
+      path: "../shared/fire_alert_ui"
+      relative: true
+    source: path
+    version: "1.0.0"
   flutter:
     dependency: "direct main"
     description: flutter

@@ -220,13 +220,15 @@ export async function confirmPayment(paymentId: bigint, providerReference: strin
             }
             if (payment.status !== "PENDING") return { kind: "not-pending", status: payment.status } as const;
 
-            const now = new Date();
-            if (!isActiveHold(payment, now)) return markExpired(tx, payment);
-
             // Defensive re-check: confirmed amounts never exceed an invoice's total.
             const ids = payment.payment_allocation.map((a) => a.invoice_id);
             await lockInvoices(tx, ids);
+            const now = new Date();
+            if (!isActiveHold(payment, now)) return markExpired(tx, payment);
             const balances = await invoiceBalances(tx, ids, now);
+            if (payment.payment_allocation.some((a) => balances.get(a.invoice_id)?.document_status !== "ISSUED")) {
+                return { kind: "invoice-not-payable" } as const;
+            }
             const overpays = payment.payment_allocation.some((a) => {
                 const invoice = balances.get(a.invoice_id)!;
                 return invoice.paid.plus(a.allocated_amount).greaterThan(invoice.total);
@@ -298,16 +300,23 @@ export function closePayment(input: CloseInput) {
 
 export function listPayments(scope: ApartmentScope, status: string | null) {
     return prisma.$transaction(async (tx) => {
-        const allowed = scope.kind === "homeowner" ? await ownedApartmentIds(tx, scope.accountId) : null;
+        const now = new Date();
+        const allowed = scope.kind === "homeowner" ? await ownedApartmentIds(tx, scope.accountId, now) : null;
+        let statusFilter: Prisma.paymentWhereInput = status ? { status } : {};
+        if (status === "PENDING") {
+            statusFilter = { status, OR: [{ expires_at: null }, { expires_at: { gt: now } }] };
+        } else if (status === "EXPIRED") {
+            statusFilter = { OR: [{ status }, { status: "PENDING", expires_at: { lte: now } }] };
+        }
         const rows = await tx.payment.findMany({
             where: {
-                ...(status ? { status } : {}),
+                ...statusFilter,
                 ...(allowed ? { payment_allocation: { some: { invoice: { apartment_id: { in: allowed } } } } } : {}),
             },
             orderBy: { payment_id: "desc" },
             select: paymentSelect,
         });
-        return { rows, allowed };
+        return { rows, allowed, now };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 

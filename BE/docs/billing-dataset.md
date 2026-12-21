@@ -1,6 +1,6 @@
 # Bộ dữ liệu tính tay cho chỉ số và biểu phí
 
-Dùng bộ này để đối chiếu `charge.amount` mà API trả về với kết quả tính tay. Các ví dụ dựa trên biểu phí trong [seed](../database/local-db/seed.sql) và chỉ số ghi cho căn A102 trên database vừa dựng.
+Dùng bộ này để đối chiếu `charge.amount` mà API trả về với kết quả tính tay. Các ví dụ dựa trên biểu phí trong [seed](../database/local-db/seed.sql) và chỉ số ghi cho căn A0602 trên database vừa dựng.
 
 ## Quy tắc tính
 
@@ -20,7 +20,7 @@ Dùng bộ này để đối chiếu `charge.amount` mà API trả về với k�
 
 ## Kết quả mong đợi
 
-Nhập theo thứ tự từ trên xuống bằng `POST /apartments/{id của A102}/utility-readings`. Chỉ gửi `previousReading` ở dòng có giá trị trong cột đó. Các dòng còn lại để backend tự lấy chỉ số mới của kỳ trước.
+Nhập theo thứ tự từ trên xuống bằng `POST /apartments/{id của A0602}/utility-readings`. Chỉ gửi `previousReading` ở dòng có giá trị trong cột đó. Các dòng còn lại để backend tự lấy chỉ số mới của kỳ trước.
 
 | # | Loại | Kỳ | Chỉ số cũ gửi lên | Chỉ số mới | Tiêu thụ | Đơn giá | Phép tính | Thành tiền | Trường hợp |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -35,15 +35,15 @@ Nhập theo thứ tự từ trên xuống bằng `POST /apartments/{id của A10
 
 Dòng 2 và 3 nằm hai bên mốc đổi giá 2026-07-01. Kỳ 2026-06 vẫn dùng 3.500, kỳ 2026-07 dùng 3.800.
 
-Sau khi nhập, `GET /apartments/{id của A102}/utility-readings` trả 8 dòng có cùng `consumption`, `charge.unitPrice` và `charge.amount` như bảng.
+Sau khi nhập, `GET /apartments/{id của A0602}/utility-readings` trả 8 dòng có cùng `consumption`, `charge.unitPrice` và `charge.amount` như bảng.
 
-## Hóa đơn kỳ 2026-07 của A102
+## Hóa đơn kỳ 2026-07 của A0602
 
-Phí quản lý mẫu là 7.000 đồng/m2 từ 2026-01-01. A102 rộng 65,00 m2. Sau khi nhập dòng 1–3 và 6–7 ở trên, bản xem trước và hóa đơn phát hành của kỳ 2026-07 phải có:
+Phí quản lý mẫu là 7.000 đồng/m2 từ 2026-01-01. A0602 rộng 69,90 m2. Sau khi nhập dòng 1–3 và 6–7 ở trên, bản xem trước và hóa đơn phát hành của kỳ 2026-07 phải có:
 
 | Dòng | Số lượng | Đơn giá | Thành tiền |
 | --- | --- | --- | --- |
-| Phí quản lý | 65.000 m2 | 7.000 | 455000 |
+| Phí quản lý | 69.900 m2 | 7.000 | 489300 |
 | Tiền điện | 180.000 kWh | 3.800 | 684000 |
 | Tiền nước | 0.000 m3 | 18.000 | 0 |
-| **Tổng** | | | **1139000** |
+| **Tổng** | | | **1173300** |

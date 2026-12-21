@@ -47,6 +47,8 @@ function sendResult(response: Response, result: PaymentResult) {
             return sendError(response, 409, "PAYMENT_EXPIRED", "The payment expired before it was confirmed.");
         case "exceeds-outstanding":
             return sendError(response, 409, "EXCEEDS_OUTSTANDING", "Confirming would collect more than an invoice's total.");
+        case "invoice-not-payable":
+            return sendError(response, 409, "INVOICE_NOT_PAYABLE", "An invoice is no longer payable.");
     }
 }
 

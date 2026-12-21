@@ -1,10 +1,10 @@
 import type { Response } from "express";
 import { sendError } from "../middleware/error-handler.ts";
 import type { AuthenticatedHandler } from "../middleware/require-auth.ts";
-import { createPass, enter, exit, getAreas, getAreaSpaces, getRegistrations, getSessions, register, review } from "../services/parking.service.ts";
+import { createPass, ensureVehicleDetails, enter, exit, getAreas, getAreaSpaces, getRegistrations, getSessions, register, review } from "../services/parking.service.ts";
 
 type ParkingResult = Awaited<ReturnType<
-    typeof createPass | typeof enter | typeof exit | typeof getAreas | typeof getAreaSpaces | typeof getRegistrations | typeof getSessions | typeof register | typeof review
+    typeof createPass | typeof ensureVehicleDetails | typeof enter | typeof exit | typeof getAreas | typeof getAreaSpaces | typeof getRegistrations | typeof getSessions | typeof register | typeof review
 >>;
 
 function sendResult(response: Response, result: ParkingResult) {
@@ -61,6 +61,9 @@ function sendResult(response: Response, result: ParkingResult) {
 
 export const registerVehicleController: AuthenticatedHandler = async (request, response) => {
     sendResult(response, await register(response.locals.user, request.body));
+};
+export const ensureVehicleDetailsController: AuthenticatedHandler = async (request, response) => {
+    sendResult(response, await ensureVehicleDetails(response.locals.user, request.body));
 };
 export const listRegistrationsController: AuthenticatedHandler = async (request, response) => {
     sendResult(response, await getRegistrations(response.locals.user, request.query));

@@ -348,9 +348,13 @@ class _IssueInvoiceModalState extends State<IssueInvoiceModal> {
               child: Text(
                 p.missing
                     .map(
-                      (m) => m.reason == 'READING_MISSING'
-                          ? '• ${m.feeCode}: Thiếu chỉ số điện/nước trong kỳ.'
-                          : '• ${m.feeCode}: Thiếu đơn giá áp dụng cho kỳ này.',
+                      (m) => switch (m.reason) {
+                        'READING_MISSING' =>
+                          '• ${m.feeCode}: Thiếu chỉ số điện/nước trong kỳ.',
+                        'AMOUNT_TOO_LARGE' =>
+                          '• ${m.feeCode}: Số tiền vượt giới hạn cho phép.',
+                        _ => '• ${m.feeCode}: Thiếu đơn giá áp dụng cho kỳ này.',
+                      },
                     )
                     .join('\n'),
                 style: const TextStyle(fontSize: 12, color: Color(0xFFB91C1C)),

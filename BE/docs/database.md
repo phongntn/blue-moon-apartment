@@ -21,7 +21,7 @@ Blue Moon dùng PostgreSQL 18. Tên database local và schema ứng dụng đề
 | [Migration 013](../database/local-db/migrations/013_apartment_status_alerts.sql) | Đồng bộ trạng thái căn hộ khi ghi lịch sử và giới hạn mỗi hóa đơn có tối đa một cảnh báo `PAYMENT_DUE`. |
 | [Migration 014](../database/local-db/migrations/014_parking_monthly_fee.sql) | Khai báo loại phí `PARKING_MONTHLY`. |
 | [Migration 015](../database/local-db/migrations/015_sync_car_basement_layout.sql) | Đồng bộ sức chứa và tọa độ với FE-Admin. B1/B2/B3 có 78/78/75 ô. Ô ngoài sơ đồ mang `retired_at` để giữ lịch sử và ngăn gán ô mới. |
-| [Seed](../database/local-db/seed.sql) | Tạo tài khoản, căn hộ, gán chủ và cư trú mẫu để kiểm tra. |
+| [Seed](../database/local-db/seed.sql) | Tạo 360 căn, 120 chủ nhà, cư trú, thiết bị bản đồ và 115 xe đang đỗ để kiểm tra. |
 | [Prisma schema](../prisma/schema.prisma) | Ánh xạ các bảng để code TypeScript truy vấn qua Prisma Client. |
 
 Khi tạo một volume trống, Docker Compose chạy baseline → migration 002–015 theo thứ tự → seed. Khi khởi động lại volume đã có dữ liệu, PostgreSQL dùng schema hiện có. `npm run prisma:generate` tạo client TypeScript từ `prisma/schema.prisma`. Thay đổi cấu trúc PostgreSQL được áp bằng SQL. [Cấu hình Compose](../database/local-db/compose.yaml) · [Cấu hình Prisma](../prisma.config.ts)

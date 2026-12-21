@@ -323,7 +323,7 @@ class _AccountsViewState extends State<AccountsView> {
           ),
           const SizedBox(height: 4),
           const Text(
-            'Tạo tài khoản HOMEOWNER (AUTH-02) và khóa tài khoản (BE-08). Dùng ID tài khoản để gán vào căn hộ.',
+            'Tạo tài khoản HOMEOWNER và khóa tài khoản. Dùng ID tài khoản để gán vào căn hộ.',
             style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
           ),
           const SizedBox(height: 20),
@@ -365,7 +365,7 @@ class _AccountsViewState extends State<AccountsView> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              'Tạo tài khoản Chủ nhà mới (POST /accounts)',
+              'Tạo tài khoản Chủ nhà mới',
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
@@ -539,7 +539,7 @@ class _AccountsViewState extends State<AccountsView> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              'Khóa / Mở khóa tài khoản Chủ nhà (PATCH /accounts/{id}/status)',
+              'Khóa / Mở khóa tài khoản Chủ nhà',
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
@@ -640,7 +640,7 @@ class _AccountsViewState extends State<AccountsView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Tra cứu tài khoản trong hệ thống (BE-19 · Tổng: $_directoryTotal)',
+          'Tra cứu tài khoản trong hệ thống (Tổng: $_directoryTotal)',
           style: const TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.w600,
@@ -885,7 +885,7 @@ class _AccountsViewState extends State<AccountsView> {
         ),
         const SizedBox(height: 4),
         const Text(
-          'Danh sách các tài khoản vừa tạo hoặc cập nhật trong phiên hiện tại để bạn tiện sao chép ID.',
+          'Danh sách các tài khoản vừa tạo hoặc cập nhật trong phiên hiện tại.',
           style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
         ),
         const SizedBox(height: 10),

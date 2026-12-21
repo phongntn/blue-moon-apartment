@@ -103,6 +103,15 @@ export function buildInvoiceLines(inputs: BillingInputs, period: Date) {
             }
         }
     }
+    for (const line of lines) {
+        // invoice_item.line_amount is NUMERIC(24,2), rounded to whole VND.
+        if (lineAmount(line.quantity, line.unitPrice).gte("10000000000000000000000")) {
+            const feeCode = inputs.feeTypes.find((type) => type.fee_type_id === line.feeTypeId)!.fee_code;
+            if (!missing.some((item) => item.feeCode === feeCode && item.reason === "AMOUNT_TOO_LARGE")) {
+                missing.push({ feeCode, reason: "AMOUNT_TOO_LARGE" });
+            }
+        }
+    }
     return { lines, missing };
 }
 

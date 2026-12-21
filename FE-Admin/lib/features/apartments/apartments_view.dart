@@ -116,7 +116,7 @@ class _ApartmentsViewState extends State<ApartmentsView> {
                     Text(
                       _showMap
                           ? 'Blue Moon Apartment · Giám sát căn hộ và thiết bị công cộng'
-                          : 'Danh sách căn hộ thuộc tòa nhà Blue Moon (GET /api/v1/apartments)',
+                          : 'Danh sách căn hộ thuộc tòa nhà Blue Moon',
                       style: const TextStyle(
                         fontSize: 12,
                         color: Color(0xFF64748B),

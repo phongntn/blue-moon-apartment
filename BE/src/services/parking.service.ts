@@ -3,6 +3,7 @@ import {
     checkIn,
     checkOut,
     createRegistration,
+    ensureCarDetails,
     issuePass,
     listAreas,
     listAreaSpaces,
@@ -25,6 +26,30 @@ export function normalizePlate(value: unknown) {
     if (typeof value !== "string") return null;
     const plate = value.toUpperCase().replace(/[\s.-]/g, "");
     return /^[A-Z0-9]{5,12}$/.test(plate) ? plate : null;
+}
+
+export async function ensureVehicleDetails(user: UserProfile, body: unknown) {
+    if (user.role !== "ADMIN") return { kind: "forbidden" } as const;
+    const input = asObject(body);
+    if (!input) return { kind: "invalid-input", fields: [] } as const;
+
+    const plate = normalizePlate(input.licensePlate);
+    const brand = readText(input.brand, 100);
+    const color = readText(input.color, 50);
+    const fields: FieldError[] = [];
+    if (!plate) fields.push({ field: "licensePlate", reason: input.licensePlate === undefined ? "REQUIRED" : "INVALID_FORMAT" });
+    if (!brand) fields.push({ field: "brand", reason: input.brand === undefined ? "REQUIRED" : "INVALID_FORMAT" });
+    if (!color) fields.push({ field: "color", reason: input.color === undefined ? "REQUIRED" : "INVALID_FORMAT" });
+    if (!plate || !brand || !color) return { kind: "invalid-input", fields } as const;
+
+    const vehicle = await ensureCarDetails({ plate, brand, color });
+    if (!vehicle) return { kind: "vehicle-type-mismatch" } as const;
+    return { kind: "ok", data: {
+        licensePlate: vehicle.license_plate,
+        vehicleType: vehicle.vehicle_type,
+        brand: vehicle.brand,
+        color: vehicle.color,
+    } } as const;
 }
 
 function registrationData(row: RegistrationRow) {

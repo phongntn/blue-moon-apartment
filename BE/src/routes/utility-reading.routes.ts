@@ -13,6 +13,7 @@ export function createUtilityReadingRouter(authService: AuthService) {
     const requireAuth = createRequireAuth(authService);
     const parseBody = express.json({ limit: "8kb" });
 
+    router.get("/utility-readings", disableCaching, requireAuth, listReadingsController);
     router.get("/apartments/:apartmentId/utility-readings", disableCaching, requireAuth, listReadingsController);
     router.post("/apartments/:apartmentId/utility-readings", disableCaching, requireAuth, parseBody, recordReadingController);
     router.patch("/apartments/:apartmentId/utility-readings/:readingId", disableCaching, requireAuth, parseBody, editReadingController);

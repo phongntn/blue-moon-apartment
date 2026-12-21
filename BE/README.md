@@ -10,7 +10,7 @@ Cài và mở Docker Desktop trên Windows hoặc macOS. Trên Windows, chọn c
 
 ```bash
 cd BE
-docker compose -f database/local-db/compose.yaml --profile app up --build -d --wait
+docker compose -f database/local-db/compose.yaml --profile app --profile simulator up --build -d --wait
 ```
 
 Khi hai dịch vụ báo `Healthy`, kiểm tra kết nối giữa API và PostgreSQL. Các lệnh còn lại trong tài liệu chạy từ `BE/`. Trên Windows, dùng `Invoke-RestMethod http://127.0.0.1:3000/health` trong PowerShell. Trong Bash, dùng lệnh sau.
@@ -19,13 +19,15 @@ Khi hai dịch vụ báo `Healthy`, kiểm tra kết nối giữa API và Postgr
 curl -fsS http://127.0.0.1:3000/health
 ```
 
-Phản hồi mong đợi là `{"status":"ok","database":"connected"}`. API nghiệp vụ dùng base URL `http://127.0.0.1:3000/api/v1`. PostgreSQL local nghe tại `127.0.0.1:55432`.
+Phản hồi mong đợi là `{"status":"ok","database":"connected"}`. Project mặc định `blue-moon-data-sim` dùng một PostgreSQL, một Backend và một Simulator. API nghiệp vụ dùng base URL `http://127.0.0.1:3000/api/v1`. PostgreSQL nghe tại `127.0.0.1:55432`. FE, FE-Admin và Simulator cùng sử dụng dữ liệu trong volume `blue-moon-data-sim_postgres_data`. Bỏ `--profile simulator` nếu chỉ muốn khởi động database và backend.
+
+Để giữ các cổng tương thích `3001` (API) và `55433` (PostgreSQL) cùng trỏ vào các container này, thêm `-f ../simulator/compose.yaml` vào lệnh Compose. Xem [hướng dẫn Simulator](../simulator/README.md).
 
 ## Demo desktop và Android qua LAN
 
 Dùng dữ liệu mẫu và mạng demo riêng. Chọn IPv4 LAN của laptop chạy Docker, ví dụ `192.168.1.20`. Chế độ LAN dùng project Compose `blue-moon-demo` với volume riêng, công bố cổng API trên loopback và IPv4 đã chọn. PostgreSQL chỉ có địa chỉ `db:5432` trong mạng Compose. Nếu firewall chặn kết nối đến, cho phép TCP cổng API từ mạng demo. Các lệnh sau chạy từ `BE/` và dùng Compose hỗ trợ `!reset` và `!override`.
 
-Volume LAN mới tự nạp 360 căn ở tầng 6–25, thiết bị và một sự kiện cháy mô phỏng sau seed cơ bản. Compose chỉ tự nạp seed khi khởi tạo volume. Nếu volume demo cũ chưa có dữ liệu bản đồ hoặc đã nạp bản seed cũ, dùng một tên project Compose mới để kiểm tra bộ dữ liệu hoàn chỉnh. Volume cũ vẫn được giữ lại.
+Volume mới tự nạp bộ seed gồm 360 căn ở tầng 6–25, 120 tài khoản chủ nhà, thiết bị bản đồ, một sự kiện cháy mô phỏng và 115 xe đang đỗ. Compose chỉ tự nạp seed khi khởi tạo volume. Dùng project riêng nếu cần cô lập dữ liệu khi kiểm thử hoặc demo LAN.
 
 **PowerShell**
 
@@ -62,7 +64,7 @@ flutter build apk --dart-define=API_BASE_URL=http://192.168.1.20:3000/api/v1
 
 **Kịch bản nghiệm thu D-06**
 
-1. Đăng nhập desktop bằng `admin`. Chọn căn A101 của `hung` và một kỳ chưa phát hành, từ `2026-01` đến tháng hiện tại. Nhập chỉ số điện/nước, xem trước rồi phát hành hóa đơn.
+1. Đăng nhập desktop bằng `admin`. Chọn căn A0601 của `hung` và một kỳ chưa phát hành, từ `2026-01` đến tháng hiện tại. Nhập chỉ số điện/nước, xem trước rồi phát hành hóa đơn.
 2. Đăng nhập Android bằng `hung`, tải lại danh sách và so số hóa đơn, tổng tiền với desktop. Gửi yêu cầu thanh toán một phần, ví dụ 10.000 đồng bằng tiền mặt. Khi yêu cầu còn `PENDING`, số đã thu vẫn bằng 0.
 3. Trên desktop, tải lại danh sách thanh toán, chọn đúng yêu cầu, nhập mã chứng từ và xác nhận. Tải lại trên Android để thấy số đã thu tăng 10.000 đồng và công nợ giảm tương ứng. Ghi lại commit, bản desktop, APK, thiết bị và mạng đã dùng.
 
@@ -96,9 +98,9 @@ PostgreSQL nạp tài khoản và dữ liệu mẫu khi volume còn trống. V�
 ## Xem log và dừng dịch vụ
 
 ```bash
-docker compose -f database/local-db/compose.yaml --profile app ps
-docker compose -f database/local-db/compose.yaml --profile app logs --tail=100 db backend
-docker compose -f database/local-db/compose.yaml --profile app down
+docker compose -f database/local-db/compose.yaml --profile app --profile simulator ps
+docker compose -f database/local-db/compose.yaml --profile app --profile simulator logs --tail=100 db backend simulator
+docker compose -f database/local-db/compose.yaml --profile app --profile simulator down
 ```
 
 Lệnh `down` dừng container và giữ volume PostgreSQL.

@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 class AuthUser {
   final String id;
   final String username;
@@ -22,7 +24,7 @@ class AuthUser {
   }
 }
 
-class AuthSession {
+class AuthSession extends ChangeNotifier {
   String? accessToken;
   String? refreshToken;
   AuthUser? user;
@@ -37,11 +39,13 @@ class AuthSession {
     accessToken = token;
     refreshToken = refresh;
     user = currentUser;
+    notifyListeners();
   }
 
   void clear() {
     accessToken = null;
     refreshToken = null;
     user = null;
+    notifyListeners();
   }
 }

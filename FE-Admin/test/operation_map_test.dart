@@ -32,7 +32,7 @@ void main() {
             'floor': floor,
             'capacity': capacity,
             'status': 'ACTIVE',
-            'occupied': requests == 1 ? 3 : 0,
+            'occupied': requests == 1 ? 4 : 0,
             'unassigned': requests == 1 ? 1 : 0,
             'spaces': [
               for (var i = 1; i <= capacity; i++)
@@ -41,19 +41,57 @@ void main() {
                   'x': 111,
                   'y': 48,
                   'status': switch (i) {
-                    1 when requests == 1 => 'OCCUPIED',
+                    1 || 3 when requests == 1 => 'OCCUPIED',
                     2 => 'OUT_OF_SERVICE',
                     _ => 'UNRECORDED',
                   },
                   'licensePlate': switch (i) {
                     1 when requests == 1 => '30A12345',
+                    3 when requests == 1 => '30A54321',
+                    _ => null,
+                  },
+                  'session': switch (i) {
+                    1 when requests == 1 => {
+                      'id': '201',
+                      'vehicleType': 'CAR',
+                      'brand': 'Toyota',
+                      'color': 'Trắng',
+                      'entryTime': '2026-11-30T23:30:00Z',
+                      'checkedInBy': 'Bảo vệ ca sáng',
+                      'ticket': {'code': 'MONTHLY', 'name': 'Vé tháng'},
+                      'registration': {
+                        'apartmentNumber': 'A0601',
+                        'registeredBy': 'Nguyễn Minh Hùng',
+                      },
+                      'monthlyPass': {
+                        'passNumber': 'VT-202612-000001',
+                        'validFrom': '2026-11-30T17:00:00Z',
+                        'validUntil': '2026-12-31T17:00:00Z',
+                        'status': 'ACTIVE',
+                      },
+                    },
+                    3 when requests == 1 => {
+                      'id': '202',
+                      'vehicleType': 'CAR',
+                      'brand': null,
+                      'color': null,
+                      'entryTime': '2026-11-30T23:40:00Z',
+                      'checkedInBy': 'Bảo vệ ca sáng',
+                      'ticket': {'code': 'TRIP_CAR', 'name': 'Vé lượt ô tô'},
+                      'registration': null,
+                      'monthlyPass': null,
+                    },
                     _ => null,
                   },
                 },
             ],
           },
       ];
-      return http.Response(jsonEncode({'data': data}), 200);
+      return http.Response(
+        jsonEncode({'data': data}),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
     });
 
     await tester.pumpWidget(
@@ -115,7 +153,27 @@ void main() {
     await tester.tap(find.text('C01'));
     await tester.pumpAndSettle();
     expect(find.text('Ô C01 · Hầm B3'), findsOneWidget);
-    expect(find.text('Ô tô biển số 30A12345'), findsOneWidget);
+    expect(find.text('Ô tô biển số 30A-123.45'), findsOneWidget);
+    expect(find.text('Toyota'), findsOneWidget);
+    expect(find.text('Trắng'), findsOneWidget);
+    expect(find.text('A0601'), findsOneWidget);
+    expect(find.text('Nguyễn Minh Hùng'), findsOneWidget);
+    expect(find.text('Vé tháng'), findsOneWidget);
+    expect(find.text('#201'), findsOneWidget);
+    expect(find.text('06:30 · 01/12/2026'), findsOneWidget);
+    expect(find.text('Thời gian đã đỗ'), findsOneWidget);
+    expect(find.text('Bảo vệ ca sáng'), findsOneWidget);
+    expect(find.text('VT-202612-000001'), findsOneWidget);
+    expect(find.text('00:00 · 01/01/2027'), findsOneWidget);
+    await tester.tap(find.text('Đóng'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('C03'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ô tô biển số 30A-543.21'), findsOneWidget);
+    expect(find.text('Vé lượt ô tô'), findsOneWidget);
+    expect(find.text('Chưa có thông tin'), findsWidgets);
+    expect(find.text('Mã vé tháng'), findsNothing);
     await tester.tap(find.text('Đóng'));
     await tester.pumpAndSettle();
 
@@ -124,7 +182,9 @@ void main() {
     expect(requests, 2);
     await tester.tap(find.text('C01'));
     await tester.pumpAndSettle();
-    expect(find.text('Ô tô biển số 30A12345'), findsNothing);
+    expect(find.text('Ô tô biển số 30A-123.45'), findsNothing);
+    expect(find.text('Toyota'), findsNothing);
+    expect(find.text('Mã vé tháng'), findsNothing);
     expect(find.text('Ô C01 · Hầm B3'), findsOneWidget);
     await tester.tap(find.text('Đóng'));
     await tester.pumpAndSettle();

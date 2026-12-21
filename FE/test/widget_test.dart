@@ -15,6 +15,36 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
+  testWidgets('Mobile displays active fire warnings and removes them after resolution', (tester) async {
+    var active = true;
+    final session = AuthSession();
+    await session.save(token: 'access', currentUser: AuthUser(
+      id: '4', username: 'hung', displayName: 'Hùng', role: 'HOMEOWNER',
+    ));
+    final api = ApiClient(session: session, httpClient: MockClient((request) async {
+      if (request.url.path.endsWith('/fire-alerts/active')) {
+        return http.Response(jsonEncode({'data': active ? [{
+          'id': '11', 'eventReference': 'SIM-11', 'sourceReference': 'BC-06-01',
+          'location': 'Hành lang tầng 6', 'detectedAt': '2026-12-20T17:00:00Z',
+          'isSimulated': true, 'title': 'Báo cháy mô phỏng', 'message': 'Cảnh báo kiểm thử', 'severity': 'CRITICAL',
+        }] : []}), 200, headers: {'content-type': 'application/json; charset=utf-8'});
+      }
+      if (request.url.path.endsWith('/apartments')) return http.Response('{"data":[]}', 200);
+      return http.Response('{}', 404);
+    }));
+    await tester.pumpWidget(BlueMoonMobileApp(apiClient: api));
+    await tester.pumpAndSettle();
+    expect(find.text('Cảnh báo cháy mô phỏng'), findsOneWidget);
+    expect(find.text('Vị trí: Hành lang tầng 6'), findsOneWidget);
+    expect(find.text('Tắt báo cháy'), findsNothing);
+    await tester.tap(find.text('Đã xem'));
+    await tester.pumpAndSettle();
+    active = false;
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.text('Cảnh báo cháy mô phỏng · 1 sự kiện'), findsNothing);
+  });
+
   testWidgets(
     'Mobile login validates empty fields and shows BR-AUTH-01 error',
     (WidgetTester tester) async {

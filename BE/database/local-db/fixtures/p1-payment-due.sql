@@ -1,15 +1,15 @@
--- Disposable database only. A102 belongs to hung in the standard seed.
+-- Disposable database only. A0601 belongs to hung in the standard seed.
 BEGIN;
 SET LOCAL search_path TO blue_moon, public;
 
 INSERT INTO invoice
     (apartment_id, issued_by_account_id, invoice_number, billing_period, due_date, issued_at, document_status)
 SELECT a.apartment_id, u.account_id, f.number, DATE '2025-01-01', f.due, now(), f.status
-FROM (VALUES ('P1-DEMO-DUE', DATE '2025-01-20', 'ISSUED', 'A102'),
-             ('P1-DEMO-PAID', DATE '2025-01-20', 'ISSUED', 'A102'),
-             ('P1-DEMO-FUTURE', DATE '2099-01-20', 'ISSUED', 'A102'),
-             ('P1-DEMO-DRAFT', DATE '2025-01-20', 'DRAFT', 'A102'),
-             ('P1-DEMO-NOOWNER', DATE '2025-01-20', 'ISSUED', 'A103'))
+FROM (VALUES ('P1-DEMO-DUE', DATE '2025-01-20', 'ISSUED', 'A0601'),
+             ('P1-DEMO-PAID', DATE '2025-01-20', 'ISSUED', 'A0601'),
+             ('P1-DEMO-FUTURE', DATE '2099-01-20', 'ISSUED', 'A0601'),
+             ('P1-DEMO-DRAFT', DATE '2025-01-20', 'DRAFT', 'A0601'),
+             ('P1-DEMO-NOOWNER', DATE '2025-01-20', 'ISSUED', 'A0603'))
     AS f(number, due, status, apartment_number)
 JOIN apartment a ON a.apartment_number = f.apartment_number
 CROSS JOIN user_account u

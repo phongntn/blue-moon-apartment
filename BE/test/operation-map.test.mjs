@@ -11,6 +11,7 @@ describe("P1 floor operation map", () => {
     let owner;
     let previousOwner;
     let apartment;
+    let unowned;
     const floor = (code) => `/operation-map/floors/${code}`;
 
     before(async () => {
@@ -28,6 +29,7 @@ describe("P1 floor operation map", () => {
         owner = await app.signIn("hung");
         previousOwner = await app.signIn("lan");
         apartment = await app.createApartment();
+        unowned = await app.createApartment();
         const [start, middle] = [new Date("2000-01-01T00:00:00Z"), new Date("2001-01-01T00:00:00Z")];
         await app.prisma.ownership_assignment.createMany({
             data: [
@@ -44,7 +46,7 @@ describe("P1 floor operation map", () => {
         const data = await app.ok(200, "GET", floor("1"), { token });
         assert.equal(data.floor, "1");
         assert.equal(data.apartments.find((row) => row.id === apartment.id).currentOwner.id, owner.user.id);
-        assert.equal(data.apartments.find((row) => row.apartmentNumber === "A103").currentOwner, null);
+        assert.equal(data.apartments.find((row) => row.id === unowned.id).currentOwner, null);
         const elevator = data.facilities.find((row) => row.facilityCode === "ELV-01");
         assert.equal(elevator.currentStatus, "OPERATIONAL");
         assert.ok(elevator.latestStatusChange.changedAt);
@@ -69,8 +71,11 @@ describe("P1 floor operation map", () => {
         const path = `${floor("6")}/layout`;
         const layout = await app.ok(200, "GET", path, { token });
         assert.equal(layout.floorNumber, 6);
-        assert.ok(Array.isArray(layout.apartments));
-        assert.ok(Array.isArray(layout.devices));
+        assert.equal(layout.apartments.length, 18);
+        assert.equal(layout.apartments.filter(({ ownerName }) => ownerName !== null).length, 6);
+        assert.equal(layout.apartments.find(({ apartmentNumber }) => apartmentNumber === "A0601").ownerName, "Nguyễn Minh Hùng");
+        assert.equal(layout.apartments.find(({ apartmentNumber }) => apartmentNumber === "A0603").ownerName, null);
+        assert.equal(layout.devices.length, 15);
         assert.equal((await app.ok(200, "GET", floor("6"), { token })).floor, "6");
         await app.expectError(403, "FORBIDDEN", "GET", path, { token: owner.accessToken });
         await app.expectError(400, "INVALID_FLOOR", "GET", `${floor("1")}/layout`, { token });
@@ -107,5 +112,42 @@ describe("P1 floor operation map", () => {
         for (const code of ["-1", "B0", "01", "b1", "2147483648"]) {
             await app.expectError(400, "INVALID_INPUT", "GET", floor(code), { token: admin.accessToken });
         }
+    });
+
+    test("broadcasts active fire events to residents and lets only admins resolve them", async () => {
+        const adminOptions = { token: admin.accessToken };
+        const ownerOptions = { token: owner.accessToken };
+        const activePath = "/fire-alerts/active";
+        await app.expectError(401, "UNAUTHORIZED", "GET", activePath);
+        const original = await app.ok(200, "GET", activePath, ownerOptions);
+        assert.ok(original.some((event) => event.eventReference === "P1-SIM-OPEN"));
+        assert.ok(original.every((event) => event.eventReference !== "P1-SIM-CLOSED"));
+        await app.expectError(403, "FORBIDDEN", "POST", "/fire-alerts/simulate", {
+            ...ownerOptions, body: { facilityCode: "BC-06-02" },
+        });
+        const created = await app.ok(201, "POST", "/fire-alerts/simulate", {
+            ...adminOptions, body: { facilityCode: "BC-06-02" },
+        });
+        const adminList = await app.ok(200, "GET", activePath, adminOptions);
+        const ownerList = await app.ok(200, "GET", activePath, ownerOptions);
+        const alert = adminList.find(({ id }) => id === created.id);
+        assert.equal(alert.sourceReference, "BC-06-02");
+        assert.equal(alert.isSimulated, true);
+        assert.equal(alert.severity, "CRITICAL");
+        assert.deepEqual(ownerList.find(({ id }) => id === created.id), alert);
+        const layout = await app.ok(200, "GET", `${floor("6")}/layout`, adminOptions);
+        assert.equal(layout.devices.find(({ code }) => code === "BC-06-02").fireEvent.reference, alert.eventReference);
+
+        const resolvePath = `/fire-alerts/${created.id}/resolve`;
+        await app.expectError(403, "FORBIDDEN", "POST", resolvePath, ownerOptions);
+        const resolved = await Promise.all([
+            app.ok(200, "POST", resolvePath, adminOptions),
+            app.ok(200, "POST", resolvePath, adminOptions),
+        ]);
+        assert.ok(resolved[0].resolvedAt);
+        assert.deepEqual(resolved[0], resolved[1]);
+        assert.ok((await app.ok(200, "GET", activePath, ownerOptions)).every(({ id }) => id !== created.id));
+        const updatedLayout = await app.ok(200, "GET", `${floor("6")}/layout`, adminOptions);
+        assert.equal(updatedLayout.devices.find(({ code }) => code === "BC-06-02").fireEvent, null);
     });
 });

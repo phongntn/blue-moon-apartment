@@ -1,8 +1,35 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../../core/api_client.dart';
 import '../apartments/apartment_models.dart';
 import 'utility_modals.dart';
 import 'utility_models.dart';
+
+const _allApartments = 'all';
+
+enum _ReadingSort {
+  newest('Kỳ mới nhất'),
+  oldest('Kỳ cũ nhất'),
+  apartmentAsc('Căn hộ A–Z'),
+  apartmentDesc('Căn hộ Z–A'),
+  consumptionDesc('Tiêu thụ giảm (theo loại)'),
+  consumptionAsc('Tiêu thụ tăng (theo loại)'),
+  chargeDesc('Tạm tính giảm dần'),
+  chargeAsc('Tạm tính tăng dần');
+
+  const _ReadingSort(this.label);
+  final String label;
+}
+
+class _ReadingRow {
+  const _ReadingRow(this.apartment, this.reading);
+
+  final ApartmentSummary? apartment;
+  final UtilityReading? reading;
+
+  String get apartmentNumber =>
+      apartment?.apartmentNumber ?? '#${reading!.apartmentId}';
+}
 
 class UtilitiesView extends StatefulWidget {
   final ApiClient apiClient;
@@ -21,6 +48,8 @@ class _UtilitiesViewState extends State<UtilitiesView> {
   List<ApartmentSummary> _apartments = const [];
   String? _selectedApartmentId;
   String? _filterUtilityType;
+  _ReadingSort _readingSort = _ReadingSort.newest;
+  int _readingsRequest = 0;
   final _fromCtrl = TextEditingController();
   final _toCtrl = TextEditingController();
   List<UtilityReading> _readings = const [];
@@ -44,10 +73,7 @@ class _UtilitiesViewState extends State<UtilitiesView> {
   }
 
   Future<void> _initLoad() async {
-    await Future.wait([
-      _loadApartmentsAndReadings(),
-      _loadFeeTypes(),
-    ]);
+    await Future.wait([_loadApartmentsAndReadings(), _loadFeeTypes()]);
   }
 
   Future<void> _loadApartmentsAndReadings() async {
@@ -59,22 +85,20 @@ class _UtilitiesViewState extends State<UtilitiesView> {
     try {
       final res = await widget.apiClient.get('/apartments');
       final raw = (res['data'] as List<dynamic>?) ?? const [];
-      final apts = raw
-          .map((e) => ApartmentSummary.fromJson(e as Map<String, dynamic>))
-          .toList();
+      final apts =
+          raw
+              .map((e) => ApartmentSummary.fromJson(e as Map<String, dynamic>))
+              .toList()
+            ..sort((a, b) => a.apartmentNumber.compareTo(b.apartmentNumber));
       if (!mounted) return;
       setState(() {
         _apartments = apts;
-        if (_selectedApartmentId == null && apts.isNotEmpty) {
-          _selectedApartmentId = apts.first.id;
+        if (!apts.any((a) => a.id == _selectedApartmentId)) {
+          _selectedApartmentId = null;
         }
       });
 
-      if (_selectedApartmentId != null) {
-        await _fetchReadings();
-      } else {
-        setState(() => _loadingReadings = false);
-      }
+      await _fetchReadings();
     } on ApiException catch (e) {
       if (mounted) {
         setState(() {
@@ -94,7 +118,7 @@ class _UtilitiesViewState extends State<UtilitiesView> {
 
   Future<void> _fetchReadings() async {
     final aptId = _selectedApartmentId;
-    if (aptId == null) return;
+    final request = ++_readingsRequest;
 
     setState(() {
       _loadingReadings = true;
@@ -113,23 +137,28 @@ class _UtilitiesViewState extends State<UtilitiesView> {
         : '?${Uri(queryParameters: params).query}';
 
     try {
-      final res = await widget.apiClient.get(
-        '/apartments/$aptId/utility-readings$query',
-      );
+      final path = aptId == null
+          ? '/utility-readings'
+          : '/apartments/$aptId/utility-readings';
+      final res = await widget.apiClient.get('$path$query');
       final raw = (res['data'] as List<dynamic>?) ?? const [];
       final list = raw
           .map((e) => UtilityReading.fromJson(e as Map<String, dynamic>))
           .toList();
-      if (!mounted) return;
+      if (!mounted || request != _readingsRequest) return;
       setState(() => _readings = list);
     } on ApiException catch (e) {
-      if (mounted) setState(() => _readingsError = e.message);
+      if (mounted && request == _readingsRequest) {
+        setState(() => _readingsError = e.message);
+      }
     } catch (_) {
-      if (mounted) {
+      if (mounted && request == _readingsRequest) {
         setState(() => _readingsError = 'Không thể tải chỉ số điện nước.');
       }
     } finally {
-      if (mounted) setState(() => _loadingReadings = false);
+      if (mounted && request == _readingsRequest) {
+        setState(() => _loadingReadings = false);
+      }
     }
   }
 
@@ -142,8 +171,9 @@ class _UtilitiesViewState extends State<UtilitiesView> {
     try {
       final res = await widget.apiClient.get('/fee-types');
       final raw = (res['data'] as List<dynamic>?) ?? const [];
-      final list =
-          raw.map((e) => FeeType.fromJson(e as Map<String, dynamic>)).toList();
+      final list = raw
+          .map((e) => FeeType.fromJson(e as Map<String, dynamic>))
+          .toList();
       if (!mounted) return;
       setState(() => _feeTypes = list);
     } on ApiException catch (e) {
@@ -164,8 +194,8 @@ class _UtilitiesViewState extends State<UtilitiesView> {
     return null;
   }
 
-  Future<void> _openRecordModal() async {
-    final apt = _currentApartment;
+  Future<void> _openRecordModal({ApartmentSummary? apartment}) async {
+    final apt = apartment ?? _currentApartment ?? _apartments.firstOrNull;
     if (apt == null) return;
     final saved = await showDialog<bool>(
       context: context,
@@ -174,20 +204,25 @@ class _UtilitiesViewState extends State<UtilitiesView> {
         apiClient: widget.apiClient,
         apartmentId: apt.id,
         apartmentNumber: apt.apartmentNumber,
+        apartments: apartment == null && _selectedApartmentId == null
+            ? _apartments
+            : const [],
       ),
     );
     if (saved == true && mounted) _fetchReadings();
   }
 
-  Future<void> _openEditReadingModal(UtilityReading r) async {
-    final aptId = _selectedApartmentId;
-    if (aptId == null) return;
+  Future<void> _openEditReadingModal(
+    UtilityReading r,
+    String apartmentNumber,
+  ) async {
     final saved = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (_) => EditUtilityReadingModal(
         apiClient: widget.apiClient,
-        apartmentId: aptId,
+        apartmentId: r.apartmentId,
+        apartmentNumber: apartmentNumber,
         reading: r,
       ),
     );
@@ -198,10 +233,8 @@ class _UtilitiesViewState extends State<UtilitiesView> {
     final saved = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => CreateFeeRateModal(
-        apiClient: widget.apiClient,
-        feeType: ft,
-      ),
+      builder: (_) =>
+          CreateFeeRateModal(apiClient: widget.apiClient, feeType: ft),
     );
     if (saved == true && mounted) _loadFeeTypes();
   }
@@ -243,10 +276,7 @@ class _UtilitiesViewState extends State<UtilitiesView> {
                     value: false,
                     label: Text('Chỉ số Điện & Nước'),
                   ),
-                  ButtonSegment(
-                    value: true,
-                    label: Text('Biểu phí dịch vụ'),
-                  ),
+                  ButtonSegment(value: true, label: Text('Biểu phí dịch vụ')),
                 ],
                 selected: {_showFeeRatesTab},
                 onSelectionChanged: (s) =>
@@ -283,7 +313,8 @@ class _UtilitiesViewState extends State<UtilitiesView> {
               SizedBox(
                 width: 210,
                 child: DropdownButtonFormField<String>(
-                  initialValue: _selectedApartmentId,
+                  key: ValueKey(_selectedApartmentId),
+                  initialValue: _selectedApartmentId ?? _allApartments,
                   isExpanded: true,
                   decoration: const InputDecoration(
                     isDense: true,
@@ -292,19 +323,26 @@ class _UtilitiesViewState extends State<UtilitiesView> {
                     fillColor: Colors.white,
                     border: OutlineInputBorder(),
                   ),
-                  items: _apartments
-                      .map(
-                        (a) => DropdownMenuItem(
-                          value: a.id,
-                          child: Text(
-                            'Căn ${a.apartmentNumber} (T${a.floorNumber})',
-                          ),
+                  items: [
+                    const DropdownMenuItem(
+                      value: _allApartments,
+                      child: Text('Tất cả căn hộ'),
+                    ),
+                    for (final a in _apartments)
+                      DropdownMenuItem(
+                        value: a.id,
+                        child: Text(
+                          'Căn ${a.apartmentNumber} (T${a.floorNumber})',
                         ),
-                      )
-                      .toList(),
+                      ),
+                  ],
                   onChanged: (v) {
                     if (v != null) {
-                      setState(() => _selectedApartmentId = v);
+                      setState(
+                        () => _selectedApartmentId = v == _allApartments
+                            ? null
+                            : v,
+                      );
                       _fetchReadings();
                     }
                   },
@@ -361,14 +399,34 @@ class _UtilitiesViewState extends State<UtilitiesView> {
                   ),
                 ),
               ),
+              SizedBox(
+                width: 210,
+                child: DropdownButtonFormField<_ReadingSort>(
+                  initialValue: _readingSort,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    labelText: 'Sắp xếp',
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    for (final sort in _ReadingSort.values)
+                      DropdownMenuItem(value: sort, child: Text(sort.label)),
+                  ],
+                  onChanged: (sort) {
+                    if (sort != null) setState(() => _readingSort = sort);
+                  },
+                ),
+              ),
               OutlinedButton.icon(
-                onPressed: _loadingReadings ? null : _fetchReadings,
+                onPressed: _loadingReadings ? null : _loadApartmentsAndReadings,
                 icon: const Icon(Icons.search, size: 16),
                 label: const Text('Lọc / Làm mới'),
               ),
               FilledButton.icon(
-                onPressed:
-                    _currentApartment == null ? null : _openRecordModal,
+                onPressed: _apartments.isEmpty ? null : _openRecordModal,
                 icon: const Icon(Icons.add, size: 18),
                 label: const Text('Ghi chỉ số kỳ'),
                 style: FilledButton.styleFrom(
@@ -384,164 +442,255 @@ class _UtilitiesViewState extends State<UtilitiesView> {
           child: _loadingReadings
               ? const Center(child: CircularProgressIndicator())
               : _readingsError != null
-                  ? _buildReadingsError()
-                  : _buildReadingsTable(),
+              ? _buildReadingsError()
+              : _buildReadingsTable(),
         ),
       ],
     );
   }
 
+  int _compareRows(_ReadingRow a, _ReadingRow b) {
+    final byApartment = a.apartmentNumber.compareTo(b.apartmentNumber);
+    if (_readingSort == _ReadingSort.apartmentAsc && byApartment != 0) {
+      return byApartment;
+    }
+    if (_readingSort == _ReadingSort.apartmentDesc && byApartment != 0) {
+      return -byApartment;
+    }
+
+    final first = a.reading;
+    final second = b.reading;
+    if (first == null || second == null) {
+      if (first == null && second == null) return byApartment;
+      return first == null ? 1 : -1;
+    }
+
+    final byPeriod = second.period.compareTo(first.period);
+    final byType = first.utilityType.compareTo(second.utilityType);
+    final result = switch (_readingSort) {
+      _ReadingSort.newest => byPeriod,
+      _ReadingSort.oldest => -byPeriod,
+      _ReadingSort.apartmentAsc || _ReadingSort.apartmentDesc => byApartment,
+      _ReadingSort.consumptionDesc =>
+        byType != 0
+            ? byType
+            : _consumptionUnits(second).compareTo(_consumptionUnits(first)),
+      _ReadingSort.consumptionAsc =>
+        byType != 0
+            ? byType
+            : _consumptionUnits(first).compareTo(_consumptionUnits(second)),
+      _ReadingSort.chargeDesc => _compareCharge(
+        first,
+        second,
+        descending: true,
+      ),
+      _ReadingSort.chargeAsc => _compareCharge(
+        first,
+        second,
+        descending: false,
+      ),
+    };
+    if (result != 0) return result;
+    if (byApartment != 0) return byApartment;
+    if (byPeriod != 0) return byPeriod;
+    return byType;
+  }
+
+  BigInt _consumptionUnits(UtilityReading reading) {
+    final parts = reading.consumption.split('.');
+    final fraction = parts.length == 2 ? parts[1].padRight(3, '0') : '000';
+    return BigInt.parse('${parts[0]}$fraction');
+  }
+
+  int _compareCharge(
+    UtilityReading a,
+    UtilityReading b, {
+    required bool descending,
+  }) {
+    final first = a.charge == null ? null : BigInt.parse(a.charge!.amount);
+    final second = b.charge == null ? null : BigInt.parse(b.charge!.amount);
+    if (first == null || second == null) {
+      if (first == null && second == null) return 0;
+      return first == null ? 1 : -1;
+    }
+    return descending ? second.compareTo(first) : first.compareTo(second);
+  }
+
   Widget _buildReadingsTable() {
-    if (_apartments.isEmpty) {
+    if (_apartments.isEmpty && _readings.isEmpty) {
       return const Center(child: Text('Chưa có căn hộ nào trong hệ thống.'));
     }
-    if (_readings.isEmpty) {
+    final showAll = _selectedApartmentId == null;
+    final byId = {for (final a in _apartments) a.id: a};
+    final withReadings = _readings.map((r) => r.apartmentId).toSet();
+    final withoutReadings = _apartments.where(
+      (a) => !withReadings.contains(a.id),
+    );
+    final rows = [
+      for (final r in _readings) _ReadingRow(byId[r.apartmentId], r),
+      if (showAll)
+        for (final a in withoutReadings) _ReadingRow(a, null),
+    ]..sort(_compareRows);
+    if (rows.isEmpty) {
       return const Center(
-        child: Text(
-          'Chưa có chỉ số điện/nước nào cho căn hộ này.',
-          style: TextStyle(color: Color(0xFF64748B)),
-        ),
+        child: Text('Chưa có chỉ số điện/nước phù hợp cho căn hộ này.'),
       );
     }
 
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFCBD5E1)),
-      ),
-      child: Column(
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: const BoxDecoration(
-              color: Color(0xFFE2E8F0),
-              borderRadius: BorderRadius.vertical(top: Radius.circular(9)),
-            ),
-            child: const Row(
-              children: [
-                Expanded(
-                  flex: 2,
-                  child:
-                      Text('Kỳ', style: TextStyle(fontWeight: FontWeight.w600)),
-                ),
-                Expanded(
-                  flex: 2,
-                  child: Text('Dịch vụ',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
-                ),
-                Expanded(
-                  flex: 2,
-                  child: Text('Số cũ',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
-                ),
-                Expanded(
-                  flex: 2,
-                  child: Text('Số mới',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
-                ),
-                Expanded(
-                  flex: 2,
-                  child: Text('Tiêu thụ',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
-                ),
-                Expanded(
-                  flex: 2,
-                  child: Text('Tạm tính (đ)',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
-                ),
-                Expanded(
-                  flex: 2,
-                  child: Text('Trạng thái',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
-                ),
-                Expanded(
-                  flex: 2,
-                  child: Text('Thao tác',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
-                ),
-              ],
-            ),
+    final headers = [
+      if (showAll) 'Căn hộ',
+      'Kỳ',
+      'Dịch vụ',
+      'Số cũ',
+      'Số mới',
+      'Tiêu thụ',
+      'Tạm tính (đ)',
+      'Trạng thái',
+      'Thao tác',
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (showAll) ...[
+          Text(
+            '${_apartments.length} căn hộ · ${_readings.length} chỉ số · '
+            '${withoutReadings.length} căn chưa có chỉ số phù hợp',
+            style: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
           ),
-          Expanded(
-            child: ListView.separated(
-              itemCount: _readings.length,
-              separatorBuilder: (_, _) =>
-                  const Divider(height: 1, color: Color(0xFFE2E8F0)),
-              itemBuilder: (context, idx) {
-                final r = _readings[idx];
-                return Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        flex: 2,
-                        child: Text(
-                          r.period,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                      Expanded(
-                        flex: 2,
-                        child: Text(
-                          r.utilityType == 'ELECTRICITY'
-                              ? 'Điện (${r.unit})'
-                              : 'Nước (${r.unit})',
-                        ),
-                      ),
-                      Expanded(flex: 2, child: Text(r.previousReading)),
-                      Expanded(flex: 2, child: Text(r.currentReading)),
-                      Expanded(
-                        flex: 2,
-                        child: Text('${r.consumption} ${r.unit}'),
-                      ),
-                      Expanded(
-                        flex: 2,
-                        child: Text(
-                          r.charge != null ? '${r.charge!.amount} đ' : 'Chưa có giá',
-                        ),
-                      ),
-                      Expanded(
-                        flex: 2,
-                        child: Text(
-                          r.locked ? 'Đã khóa (HĐ)' : 'Có thể sửa',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: r.locked
-                                ? const Color(0xFFB91C1C)
-                                : const Color(0xFF15803D),
+          const SizedBox(height: 10),
+        ],
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final minWidth = showAll ? 1040.0 : 900.0;
+              return SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(
+                  width: constraints.maxWidth < minWidth
+                      ? minWidth
+                      : constraints.maxWidth,
+                  height: constraints.maxHeight,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFCBD5E1)),
+                    ),
+                    child: Column(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFE2E8F0),
+                            borderRadius: BorderRadius.vertical(
+                              top: Radius.circular(9),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              for (final label in headers)
+                                Expanded(
+                                  child: Text(
+                                    label,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
-                      ),
-                      Expanded(
-                        flex: 2,
-                        child: r.locked
-                            ? const Text(
-                                'Đã khóa',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: Color(0xFF94A3B8),
-                                ),
-                              )
-                            : Align(
-                                alignment: Alignment.centerLeft,
-                                child: TextButton(
-                                  onPressed: () => _openEditReadingModal(r),
-                                  child: const Text('Sửa'),
-                                ),
-                              ),
-                      ),
-                    ],
+                        Expanded(
+                          child: ListView.separated(
+                            itemCount: rows.length,
+                            separatorBuilder: (_, _) => const Divider(
+                              height: 1,
+                              color: Color(0xFFE2E8F0),
+                            ),
+                            itemBuilder: (context, idx) =>
+                                _buildReadingRow(rows[idx], showAll),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                );
-              },
-            ),
+                ),
+              );
+            },
           ),
-        ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildReadingRow(_ReadingRow row, bool showApartment) {
+    final reading = row.reading;
+    final locked = reading?.locked == true;
+    final cells = <Widget>[
+      if (showApartment)
+        Text(
+          row.apartmentNumber,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+      Text(
+        reading?.period ?? '—',
+        style: const TextStyle(fontWeight: FontWeight.w600),
       ),
+      Text(
+        reading == null
+            ? '—'
+            : reading.utilityType == 'ELECTRICITY'
+            ? 'Điện (${reading.unit})'
+            : 'Nước (${reading.unit})',
+      ),
+      Text(reading?.previousReading ?? '—'),
+      Text(reading?.currentReading ?? '—'),
+      Text(reading == null ? '—' : '${reading.consumption} ${reading.unit}'),
+      Text(
+        reading == null
+            ? '—'
+            : reading.charge == null
+            ? 'Chưa có giá'
+            : '${reading.charge!.amount} đ',
+      ),
+      Text(
+        reading == null
+            ? 'Chưa có chỉ số'
+            : locked
+            ? 'Đã khóa (HĐ)'
+            : 'Có thể sửa',
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: reading == null
+              ? const Color(0xFF64748B)
+              : locked
+              ? const Color(0xFFB91C1C)
+              : const Color(0xFF15803D),
+        ),
+      ),
+      if (locked)
+        const Text(
+          'Đã khóa',
+          style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
+        )
+      else
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: reading == null
+                ? () => _openRecordModal(apartment: row.apartment)
+                : () => _openEditReadingModal(reading, row.apartmentNumber),
+            child: Text(reading == null ? 'Ghi' : 'Sửa'),
+          ),
+        ),
+    ];
+    return Padding(
+      key: ValueKey(reading?.id ?? 'missing-${row.apartment?.id}'),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      child: Row(children: [for (final cell in cells) Expanded(child: cell)]),
     );
   }
 
@@ -556,7 +705,7 @@ class _UtilitiesViewState extends State<UtilitiesView> {
           ),
           const SizedBox(height: 12),
           OutlinedButton(
-            onPressed: _fetchReadings,
+            onPressed: _loadApartmentsAndReadings,
             child: const Text('Thử lại'),
           ),
         ],

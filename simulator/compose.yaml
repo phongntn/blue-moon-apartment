@@ -1,0 +1,14 @@
+# Cấu hình tương thích cho các ứng dụng còn dùng cổng 3001/55433.
+# Mọi service và volume dùng chung project trong compose.yaml của BE.
+
+services:
+    db:
+        ports:
+            - "127.0.0.1:${SIM_DB_PORT:-55433}:5432"
+
+    backend:
+        ports:
+            - "127.0.0.1:${SIM_API_PORT:-3001}:3000"
+
+    simulator:
+        profiles: [app, simulator]

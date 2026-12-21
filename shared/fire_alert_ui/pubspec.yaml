@@ -1,0 +1,16 @@
+name: fire_alert_ui
+description: Shared active fire alert presentation for Blue Moon clients.
+publish_to: none
+version: 1.0.0
+
+environment:
+  sdk: '>=3.9.2 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.12.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, describe, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { startHarness } from "./harness.mjs";
 
 describe("P1 payment reminders", () => {
@@ -57,6 +58,55 @@ describe("P1 payment reminders", () => {
     function confirm(payment) {
         return app.ok(200, "POST", `/payments/${payment.id}/confirm`, opts(admin, { providerReference: randomUUID() }));
     }
+
+    test("payment filters use expiry and confirmation rejects non-payable invoices", async () => {
+        const invoice = await createBill();
+        const expired = await postPayment(invoice, "10000");
+        await app.prisma.payment.update({
+            where: { payment_id: BigInt(expired.id) },
+            data: { initiated_at: new Date(Date.now() - 2000), expires_at: new Date(Date.now() - 1000) },
+        });
+        const pending = await postPayment(invoice, "20000");
+        const list = (status) => app.ok(200, "GET", `/payments?status=${status}`, opts(admin));
+        const active = await list("PENDING");
+        assert.ok(active.every((row) => row.status === "PENDING"));
+        assert.ok(active.some((row) => row.id === pending.id));
+        assert.ok(!active.some((row) => row.id === expired.id));
+        assert.ok((await list("EXPIRED")).some((row) => row.id === expired.id && row.status === "EXPIRED"));
+        await app.expectError(409, "PAYMENT_EXPIRED", "POST", `/payments/${expired.id}/confirm`, opts(admin, { providerReference: randomUUID() }));
+
+        await app.prisma.invoice.update({ where: { invoice_id: BigInt(invoice.id) }, data: { document_status: "CANCELLED" } });
+        await app.expectError(409, "INVOICE_NOT_PAYABLE", "POST", `/payments/${pending.id}/confirm`, opts(admin, { providerReference: randomUUID() }));
+        assert.equal((await app.ok(200, "GET", `/payments/${pending.id}`, opts(admin))).status, "PENDING");
+    });
+
+    test("rejects an aggregate payment that exceeds the database amount limit", async () => {
+        const error = await app.expectError(400, "INVALID_INPUT", "POST", "/payments", opts(admin, {
+            reference: randomUUID(), method: "CASH", allocations: [
+                { invoiceId: "1", amount: "9999999999999999" },
+                { invoiceId: "2", amount: "1" },
+            ],
+        }));
+        assert.deepEqual(error.fields, [{ field: "allocations", reason: "TOTAL_AMOUNT_TOO_LARGE" }]);
+    });
+
+    test("confirmation waiting for the invoice lock rechecks the payment expiry", async () => {
+        const invoice = await createBill();
+        const payment = await postPayment(invoice, "10000");
+        const expiresAt = new Date(Date.now() + 3000);
+        await app.prisma.payment.update({ where: { payment_id: BigInt(payment.id) }, data: { expires_at: expiresAt } });
+        let request;
+        await app.prisma.$transaction(async (tx) => {
+            const [{ pid }] = await tx.$queryRaw`SELECT pg_backend_pid() AS pid`;
+            await tx.$queryRaw`SELECT invoice_id FROM blue_moon.invoice WHERE invoice_id = ${BigInt(invoice.id)} FOR UPDATE`;
+            request = app.request("POST", `/payments/${payment.id}/confirm`, opts(admin, { providerReference: randomUUID() }));
+            await app.waitForBlockedQueries(pid, "%FOR UPDATE%", 1);
+            await delay(Math.max(expiresAt.getTime() - Date.now() + 100, 0));
+        }, { timeout: 8000 });
+        const result = await request;
+        assert.equal(result.status, 409);
+        assert.equal(result.error.code, "PAYMENT_EXPIRED");
+    });
 
     test("uses only successful allocations, delivers once concurrently and hides after full payment", async () => {
         const invoice = await createBill();

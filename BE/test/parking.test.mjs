@@ -67,6 +67,33 @@ describe("Parking registrations and monthly passes", () => {
         await app.ok(200, "POST", `/parking-sessions/${entry.id}/check-out`, options(guard));
     }
 
+    test("admin can initialize car profiles without overwriting existing details or creating visits", async () => {
+        const licensePlate = plate();
+        const stored = await app.prisma.vehicle.create({ data: {
+            license_plate: licensePlate, vehicle_type: "CAR", brand: "Toyota",
+        } });
+        const body = { licensePlate, brand: "Ford", color: "Trắng" };
+        await app.expectError(403, "FORBIDDEN", "POST", "/parking-vehicles", options(guard, body));
+        await app.expectError(403, "FORBIDDEN", "POST", "/parking-vehicles", options(owner, body));
+        const profile = await app.ok(200, "POST", "/parking-vehicles", options(admin, body));
+        assert.deepEqual(profile, { licensePlate, vehicleType: "CAR", brand: "Toyota", color: "Trắng" });
+        assert.deepEqual(await app.ok(200, "POST", "/parking-vehicles", options(admin, {
+            ...body, brand: "Honda", color: "Đen",
+        })), profile);
+        const updated = await app.prisma.vehicle.findUniqueOrThrow({ where: { license_plate: licensePlate } });
+        assert.equal(updated.vehicle_id, stored.vehicle_id);
+        assert.equal(await app.prisma.parking_session.count({ where: { vehicle_id: stored.vehicle_id } }), 0);
+
+        const newProfile = { licensePlate: plate(), brand: "VinFast", color: "Xanh dương" };
+        assert.deepEqual(await app.ok(200, "POST", "/parking-vehicles", options(admin, newProfile)), {
+            ...newProfile, vehicleType: "CAR",
+        });
+        const motorbike = await app.prisma.vehicle.create({ data: { license_plate: plate(), vehicle_type: "MOTORBIKE" } });
+        await app.expectError(409, "VEHICLE_TYPE_MISMATCH", "POST", "/parking-vehicles", options(admin, {
+            ...body, licensePlate: motorbike.license_plate,
+        }));
+    });
+
     test("transfer preserves the submitter's access and keeps the open session", async () => {
         const moved = await assignApartment();
         const kept = await assignApartment();
@@ -239,5 +266,77 @@ describe("Parking registrations and monthly passes", () => {
         await app.ok(200, "POST", `/parking-sessions/${entry.id}/check-out`, options(guard));
         assert.equal(entry.ticket.code, "MONTHLY");
         assert.equal(entry.monthlyPass.passNumber, pass.passNumber);
+    });
+
+    test("lists entrances and exits by latest activity before applying the 200-session limit", async () => {
+        const area = await app.prisma.parking_area.create({
+            data: { area_code: randomUUID(), area_name: "Activity order fixture", floor_label: "B1", capacity: 2 },
+        });
+        const checkIn = () => app.ok(201, "POST", "/parking-sessions/check-in", options(guard, {
+            areaId: area.parking_area_id.toString(), licensePlate: plate(), vehicleType: "CAR",
+        }));
+        const checkOut = (visit) => app.ok(200, "POST", `/parking-sessions/${visit.id}/check-out`, options(guard));
+        const older = await checkIn();
+        const newer = await checkIn();
+        await checkOut(newer);
+        const open = await checkIn();
+        await checkOut(older);
+
+        const at = (minute) => new Date(Date.UTC(2026, 0, 1, 0, minute));
+        const olderRow = await app.prisma.parking_session.update({
+            where: { parking_session_id: BigInt(older.id) },
+            data: { entry_time: at(0), exit_time: at(4), collected_at: at(4) },
+        });
+        await app.prisma.parking_session.update({
+            where: { parking_session_id: BigInt(newer.id) },
+            data: { entry_time: at(1), exit_time: at(2), collected_at: at(2) },
+        });
+        await app.prisma.parking_session.update({
+            where: { parking_session_id: BigInt(open.id) }, data: { entry_time: at(3) },
+        });
+
+        // Backfilled historical visits have newer IDs but must not hide newer activity.
+        await app.prisma.parking_session.createMany({
+            data: Array.from({ length: 200 }, (_, index) => ({
+                vehicle_id: olderRow.vehicle_id,
+                parking_area_id: area.parking_area_id,
+                ticket_type_id: olderRow.ticket_type_id,
+                checked_in_by_account_id: olderRow.checked_in_by_account_id,
+                checked_out_by_account_id: olderRow.checked_in_by_account_id,
+                entry_time: new Date(Date.UTC(2025, 11, 30, 0, index * 2)),
+                exit_time: new Date(Date.UTC(2025, 11, 30, 0, index * 2 + 1)),
+            })),
+        });
+
+        const listPath = `/parking-sessions?areaId=${area.parking_area_id}`;
+        const list = await app.ok(200, "GET", listPath, options(guard));
+        assert.equal(list.length, 200);
+        assert.deepEqual(list.slice(0, 3).map(({ id }) => id), [older.id, open.id, newer.id]);
+        const closed = await app.ok(200, "GET", `${listPath}&open=false`, options(guard));
+        assert.deepEqual(closed.slice(0, 2).map(({ id }) => id), [older.id, newer.id]);
+        const active = await app.ok(200, "GET", `${listPath}&open=true`, options(guard));
+        assert.deepEqual(active.map(({ id }) => id), [open.id]);
+        const byPlate = await app.ok(200, "GET", `${listPath}&licensePlate=${older.licensePlate}`, options(guard));
+        assert.equal(byPlate[0].id, older.id);
+    });
+
+    test("returns every active session even when the lot contains more than 200 vehicles", async () => {
+        const area = await app.prisma.parking_area.create({
+            data: { area_code: randomUUID(), area_name: "Active session fixture", floor_label: "B1", capacity: 210 },
+        });
+        const first = await app.ok(201, "POST", "/parking-sessions/check-in", options(guard, {
+            areaId: area.parking_area_id.toString(), licensePlate: plate(), vehicleType: "CAR",
+        }));
+        const firstRow = await app.prisma.parking_session.findUniqueOrThrow({ where: { parking_session_id: BigInt(first.id) } });
+        const vehicles = await app.prisma.vehicle.createManyAndReturn({
+            data: Array.from({ length: 200 }, () => ({ license_plate: plate(), vehicle_type: "CAR" })),
+        });
+        await app.prisma.parking_session.createMany({ data: vehicles.map((vehicle) => ({
+            vehicle_id: vehicle.vehicle_id, parking_area_id: area.parking_area_id,
+            ticket_type_id: firstRow.ticket_type_id, checked_in_by_account_id: firstRow.checked_in_by_account_id,
+        })) });
+        const active = await app.ok(200, "GET", `/parking-sessions?open=true&areaId=${area.parking_area_id}`, options(guard));
+        assert.equal(active.length, 201);
+        assert.ok(active.some(({ id }) => id === first.id));
     });
 });

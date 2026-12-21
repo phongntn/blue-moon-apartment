@@ -126,7 +126,7 @@ class _ServiceRequestsViewState extends State<ServiceRequestsView> {
                   ),
                   SizedBox(height: 4),
                   Text(
-                    'Tiếp nhận, chuyển trạng thái và phản hồi yêu cầu từ cư dân (REQ-03).',
+                    'Tiếp nhận, chuyển trạng thái và phản hồi yêu cầu từ cư dân.',
                     style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                   ),
                 ],

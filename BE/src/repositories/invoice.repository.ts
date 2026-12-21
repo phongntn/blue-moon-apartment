@@ -141,6 +141,8 @@ export async function issueInvoice(input: IssueInput) {
         // issuing the same period wait here, then see the first invoice.
         if (!(await lockApartment(tx, input.apartmentId))) return { kind: "apartment-not-found" } as const;
 
+        // Rate changes lock the same fee type rows before checking issued invoices.
+        await tx.$queryRaw`SELECT fee_type_id FROM blue_moon.fee_type ORDER BY fee_type_id FOR SHARE`;
         const inputs = (await loadBillingInputs(tx, input.apartmentId, input.period))!;
         const number = input.invoiceNumber(inputs.apartment.apartment_number);
 

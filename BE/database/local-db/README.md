@@ -23,9 +23,9 @@ Get-Content -Raw -Encoding utf8 ./migrations/015_sync_car_basement_layout.sql |
     docker compose exec -T db psql -U blue_moon -d blue_moon -v ON_ERROR_STOP=1
 ```
 
-Thêm `--profile app` trước `up` để chạy cả backend trong Docker. API mặc định nghe trên `127.0.0.1:3000` và kết nối PostgreSQL qua địa chỉ `db:5432` trong mạng Compose. Có thể đổi cổng API trên máy bằng `BLUE_MOON_API_PORT` trong `.env`.
+Thêm `--profile app` trước `up` để chạy cả backend trong Docker, thêm `--profile simulator` để chạy Simulator dùng chung với backend và database trong project `blue-moon-data-sim`. API mặc định nghe trên `127.0.0.1:3000` và kết nối PostgreSQL qua địa chỉ `db:5432` trong mạng Compose. Có thể đổi cổng API trên máy bằng `BLUE_MOON_API_PORT` trong `.env`.
 
-Xem [hướng dẫn demo LAN](../../README.md#demo-desktop-và-android-qua-lan) để chạy project Compose riêng với PostgreSQL nội bộ. Cấu hình LAN khởi tạo volume mới bằng seed cơ bản rồi đến `seed-operation-map-preview.sql`. Seed cơ bản cung cấp A101–A103. Seed bản đồ cung cấp căn ở tầng 6–25, thiết bị và cảnh báo cháy mô phỏng. Chỉ dùng bộ dữ liệu bản đồ trên môi trường demo riêng.
+Xem [hướng dẫn demo LAN](../../README.md#demo-desktop-và-android-qua-lan) để chạy project Compose riêng với PostgreSQL nội bộ. Local, LAN và Simulator đều dùng cùng `seed.sql`, với căn ở tầng 6–25, thiết bị và cảnh báo cháy mô phỏng.
 
 Chuỗi kết nối mặc định cho backend chạy trên cùng máy:
 
@@ -40,11 +40,16 @@ Database Compose mặc định và schema đều có tên `blue_moon`. Dùng tê
 | Username | Vai trò | Trạng thái | Căn ban đầu |
 | --- | --- | --- | --- |
 | `admin` | `ADMIN` | `ACTIVE` | Tài khoản ban quản lý |
-| `hung` | `HOMEOWNER` | `ACTIVE` | A101, A102 |
-| `lan` | `HOMEOWNER` | `ACTIVE` | Chưa có căn |
-| `locked` | `HOMEOWNER` | `LOCKED` | Chưa có căn |
+| `hung` | `HOMEOWNER` | `ACTIVE` | A0601 |
+| `lan` | `HOMEOWNER` | `ACTIVE` | A0602 |
+| `locked` | `HOMEOWNER` | `LOCKED` | A0607 |
+| `chunha004`–`chunha120` | `HOMEOWNER` | `ACTIVE` | Một căn mỗi tài khoản |
+| `kythuat` | `TECHNICIAN` | `ACTIVE` | Tài khoản kỹ thuật viên |
+| `baove` | `GUARD` | `ACTIVE` | Tài khoản bảo vệ |
 
-Mật khẩu tài khoản app trong seed là `BlueMoonLocal!2026`. A103 chưa được gán chủ. A101 có một bản ghi cư trú để kiểm tra rằng chuyển chủ giữ nguyên người đang ở. Chỉ dùng seed để thêm fixture local sau migration cuối.
+Mật khẩu tài khoản app trong seed là `BlueMoonLocal!2026`. Có 360 căn (18 căn/tầng, tầng 6–25) và 120 tài khoản chủ nhà có họ tên đầy đủ. Mỗi chủ sở hữu một căn và có hồ sơ thường trú tại căn đó, tổng 120 căn đã bán và 240 căn chưa bán. A0603 chưa được gán chủ. A0601 có dữ liệu cư trú để thử chuyển chủ. Seed cũng tạo 6 thang máy dùng chung, 5 camera và 4 chuông báo cháy mỗi tầng, cộng 3 thiết bị chung và một sự kiện cháy mô phỏng.
+
+Các ô đỗ ô tô do migration 015 tạo theo bản đồ. Seed tạo xe, lượt gửi đang mở và lượt chiếm ô tương ứng, chọn các ô chẵn. B1 có 39/78 ô có xe, B2 có 39/78, B3 có 37/75 (làm tròn xuống). Tổng cộng 115 xe mẫu `30A-200.01`–`30A-201.15` đang đỗ lúc khởi tạo, trong đó 77 xe có đăng ký và vé tháng hợp lệ của kỳ hiện tại, 38 xe dùng vé lượt. Database lưu biển dạng chuẩn hóa (ví dụ `30A20001`) để tra cứu qua API; hai ứng dụng hiển thị dấu gạch ngang và dấu chấm.
 
 Sau khi vào `psql`, kiểm tra trạng thái ban đầu:
 
@@ -56,7 +61,7 @@ LEFT JOIN blue_moon.user_account u ON u.account_id = o.homeowner_account_id
 ORDER BY a.apartment_number;
 ```
 
-Kết quả gồm A101 và A102 có chủ `hung`, A103 có chủ `NULL`.
+Kết quả có 360 dòng, trong đó A0601 có chủ `hung`, A0602 có chủ `lan`, A0603 có chủ `NULL`.
 
 ## Database local trống
 

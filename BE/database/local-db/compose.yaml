@@ -1,4 +1,4 @@
-name: blue-moon-db-local
+name: blue-moon-data-sim
 
 services:
     db:
@@ -61,6 +61,26 @@ services:
             interval: 2s
             timeout: 3s
             retries: 30
+
+    simulator:
+        profiles: [simulator]
+        build:
+            context: ../../../simulator
+        environment:
+            SIM_API_URL: http://backend:3000/api/v1
+            SIM_USERNAME: ${SIM_USERNAME:-admin}
+            SIM_PASSWORD: ${SIM_PASSWORD:-BlueMoonLocal!2026}
+            SIM_APARTMENTS: ${SIM_APARTMENTS:-A0601,A0602}
+            SIM_MONTHS: ${SIM_MONTHS:-3}
+            SIM_MONTH_SECONDS: ${SIM_MONTH_SECONDS:-30}
+            SIM_START_PERIOD: ${SIM_START_PERIOD:-}
+            SIM_PARKING_CYCLES: ${SIM_PARKING_CYCLES:-0}
+            SIM_INITIAL_PARKED: ${SIM_INITIAL_PARKED:-5}
+            SIM_MONTHLY_PARKING_RATE: ${SIM_MONTHLY_PARKING_RATE:-1200000}
+            SIM_SKIP_LAST_WATER_FOR: ${SIM_SKIP_LAST_WATER_FOR:-}
+        depends_on:
+            backend:
+                condition: service_healthy
 
 volumes:
     postgres_data:

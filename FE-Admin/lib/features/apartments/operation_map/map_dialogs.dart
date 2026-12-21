@@ -205,6 +205,12 @@ class DeviceMapDialog extends StatelessWidget {
         ),
         if (device.statusNote case final String note)
           _DetailRow('Ghi chú', note),
+        if (device.type == MapDeviceType.bell && event == null)
+          OutlinedButton.icon(
+            onPressed: () => Navigator.of(context).pop(true),
+            icon: const Icon(Icons.local_fire_department_outlined),
+            label: const Text('Mô phỏng báo cháy'),
+          ),
       ],
     );
   }

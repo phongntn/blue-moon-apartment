@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../../core/api_client.dart';
+import '../apartments/apartment_models.dart';
 import 'utility_models.dart';
 
 String _currentPeriod() {
@@ -57,12 +59,14 @@ class RecordUtilityReadingModal extends StatefulWidget {
   final ApiClient apiClient;
   final String apartmentId;
   final String apartmentNumber;
+  final List<ApartmentSummary> apartments;
 
   const RecordUtilityReadingModal({
     super.key,
     required this.apiClient,
     required this.apartmentId,
     required this.apartmentNumber,
+    this.apartments = const [],
   });
 
   @override
@@ -72,6 +76,7 @@ class RecordUtilityReadingModal extends StatefulWidget {
 
 class _RecordUtilityReadingModalState extends State<RecordUtilityReadingModal> {
   final _formKey = GlobalKey<FormState>();
+  late String _apartmentId = widget.apartmentId;
   String _utilityType = 'ELECTRICITY';
   final _periodCtrl = TextEditingController(text: _currentPeriod());
   final _prevCtrl = TextEditingController();
@@ -112,7 +117,7 @@ class _RecordUtilityReadingModalState extends State<RecordUtilityReadingModal> {
 
     try {
       await widget.apiClient.post(
-        '/apartments/${widget.apartmentId}/utility-readings',
+        '/apartments/$_apartmentId/utility-readings',
         body: body,
       );
       if (!mounted) return;
@@ -167,7 +172,9 @@ class _RecordUtilityReadingModalState extends State<RecordUtilityReadingModal> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Ghi chỉ số Điện / Nước — Căn ${widget.apartmentNumber}',
+                  widget.apartments.length > 1
+                      ? 'Ghi chỉ số Điện / Nước'
+                      : 'Ghi chỉ số Điện / Nước — Căn ${widget.apartmentNumber}',
                   style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.bold,
@@ -196,6 +203,37 @@ class _RecordUtilityReadingModalState extends State<RecordUtilityReadingModal> {
                         color: Color(0xFFB91C1C),
                       ),
                     ),
+                  ),
+                  const SizedBox(height: 14),
+                ],
+
+                if (widget.apartments.length > 1) ...[
+                  DropdownButtonFormField<String>(
+                    initialValue: _apartmentId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Căn hộ *',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      for (final apartment in widget.apartments)
+                        DropdownMenuItem(
+                          value: apartment.id,
+                          child: Text(
+                            'Căn ${apartment.apartmentNumber} (T${apartment.floorNumber})',
+                          ),
+                        ),
+                    ],
+                    onChanged: _saving
+                        ? null
+                        : (value) {
+                            if (value == null) return;
+                            setState(() {
+                              _apartmentId = value;
+                              _generalError = null;
+                              _fieldErrors = const {};
+                            });
+                          },
                   ),
                   const SizedBox(height: 14),
                 ],
@@ -274,7 +312,8 @@ class _RecordUtilityReadingModalState extends State<RecordUtilityReadingModal> {
                         validator: (v) {
                           final val = v?.trim() ?? '';
                           if (val.isEmpty) return 'Nhập chỉ số mới.';
-                          if (!RegExp(r'^\d{1,15}(\.\d{1,3})?$').hasMatch(val)) {
+                          if (!RegExp(r'^\d{1,15}(\.\d{1,3})?$')
+                              .hasMatch(val)) {
                             return 'Số không âm, tối đa 3 số lẻ.';
                           }
                           return null;
@@ -328,12 +367,14 @@ class _RecordUtilityReadingModalState extends State<RecordUtilityReadingModal> {
 class EditUtilityReadingModal extends StatefulWidget {
   final ApiClient apiClient;
   final String apartmentId;
+  final String apartmentNumber;
   final UtilityReading reading;
 
   const EditUtilityReadingModal({
     super.key,
     required this.apiClient,
     required this.apartmentId,
+    required this.apartmentNumber,
     required this.reading,
   });
 
@@ -402,10 +443,10 @@ class _EditUtilityReadingModalState extends State<EditUtilityReadingModal> {
         _generalError = e.code == 'READING_LOCKED'
             ? 'Chỉ số đã vào hóa đơn phát hành, không thể sửa.'
             : e.code == 'NEXT_READING_LOCKED'
-                ? 'Kỳ kế tiếp đã phát hành hóa đơn, không thể sửa chỉ số mới.'
-                : e.code == 'ABOVE_NEXT_READING'
-                    ? 'Chỉ số mới không được vượt quá chỉ số của kỳ kế tiếp.'
-                    : e.message;
+            ? 'Kỳ kế tiếp đã phát hành hóa đơn, không thể sửa chỉ số mới.'
+            : e.code == 'ABOVE_NEXT_READING'
+            ? 'Chỉ số mới không được vượt quá chỉ số của kỳ kế tiếp.'
+            : e.message;
       });
     } catch (_) {
       if (mounted) {
@@ -436,7 +477,7 @@ class _EditUtilityReadingModalState extends State<EditUtilityReadingModal> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Sửa chỉ số ${r.utilityType == 'ELECTRICITY' ? 'Điện' : 'Nước'} — Kỳ ${r.period}',
+                  'Sửa chỉ số ${r.utilityType == 'ELECTRICITY' ? 'Điện' : 'Nước'} — Căn ${widget.apartmentNumber} · Kỳ ${r.period}',
                   style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.bold,
@@ -465,7 +506,8 @@ class _EditUtilityReadingModalState extends State<EditUtilityReadingModal> {
                         ),
                         validator: (v) {
                           final val = v?.trim() ?? '';
-                          if (!RegExp(r'^\d{1,15}(\.\d{1,3})?$').hasMatch(val)) {
+                          if (!RegExp(r'^\d{1,15}(\.\d{1,3})?$')
+                              .hasMatch(val)) {
                             return 'Số không âm, tối đa 3 số lẻ.';
                           }
                           return null;
@@ -483,7 +525,8 @@ class _EditUtilityReadingModalState extends State<EditUtilityReadingModal> {
                         ),
                         validator: (v) {
                           final val = v?.trim() ?? '';
-                          if (!RegExp(r'^\d{1,15}(\.\d{1,3})?$').hasMatch(val)) {
+                          if (!RegExp(r'^\d{1,15}(\.\d{1,3})?$')
+                              .hasMatch(val)) {
                             return 'Số không âm, tối đa 3 số lẻ.';
                           }
                           return null;
@@ -606,8 +649,8 @@ class _CreateFeeRateModalState extends State<CreateFeeRateModal> {
         _generalError = e.code == 'RATE_PERIOD_CONFLICT'
             ? 'Ngày áp dụng phải sau ngày bắt đầu của đơn giá hiện tại.'
             : e.code == 'RATE_PERIOD_INVOICED'
-                ? 'Đã có hóa đơn phát hành dùng loại phí này từ kỳ đó.'
-                : e.message;
+            ? 'Đã có hóa đơn phát hành dùng loại phí này từ kỳ đó.'
+            : e.message;
       });
     } catch (_) {
       if (mounted) {
@@ -649,7 +692,10 @@ class _CreateFeeRateModalState extends State<CreateFeeRateModal> {
                   ft.currentRate != null
                       ? 'Đơn giá hiện hành: ${ft.currentRate!.unitPrice} đ/${ft.currentRate!.unit} (từ ${ft.currentRate!.effectiveFrom})'
                       : 'Chưa có đơn giá — nhập đơn vị tính và đơn giá đầu tiên.',
-                  style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Color(0xFF64748B),
+                  ),
                 ),
                 const SizedBox(height: 16),
 

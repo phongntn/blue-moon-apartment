@@ -88,7 +88,10 @@ describe("Monthly parking on apartment invoices", () => {
     });
 
     test("multiple passes have distinct links after concurrent issuance and retain their snapshots after rate changes", async () => {
-        await addRate(firstRate);
+        await addRate({ ...firstRate, initialOnly: true });
+        await app.expectError(409, "RATE_ALREADY_CONFIGURED", "POST", `/fee-types/${feeTypeId}/rates`, adminOptions({
+            ...nextRate, initialOnly: true,
+        }));
         const period = "2026-08";
         const apartmentId = await setup(period);
         const passes = [await addPass(apartmentId, period), await addPass(apartmentId, period, `${period}-15`)];

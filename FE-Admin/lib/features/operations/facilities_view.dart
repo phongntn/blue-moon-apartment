@@ -106,7 +106,7 @@ class _FacilitiesViewState extends State<FacilitiesView> {
                   ),
                   SizedBox(height: 4),
                   Text(
-                    'Theo dõi thiết bị kỹ thuật, tình trạng vận hành và lịch sử bảo trì (FAC-01).',
+                    'Theo dõi thiết bị kỹ thuật, tình trạng vận hành và lịch sử bảo trì.',
                     style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                   ),
                 ],
