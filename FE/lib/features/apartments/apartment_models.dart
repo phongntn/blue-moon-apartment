@@ -128,8 +128,16 @@ class ResidencyItem {
   }
 }
 
+const residencyTypes = ['PERMANENT', 'TEMPORARY', 'TENANT', 'OWNER_RESIDENT'];
+
 String formatResidencyType(String type) {
   switch (type) {
+    case 'PERMANENT':
+      return 'Thường trú';
+    case 'TEMPORARY':
+      return 'Tạm trú';
+    case 'OWNER_RESIDENT':
+      return 'Chủ nhà';
     case 'OWNER':
       return 'Chủ hộ';
     case 'FAMILY_MEMBER':
@@ -137,7 +145,7 @@ String formatResidencyType(String type) {
     case 'TENANT':
       return 'Khách thuê';
     default:
-      return type;
+      return 'Loại khác';
   }
 }
 

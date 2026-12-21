@@ -29,6 +29,71 @@ ApiClient _loggedInClient(MockClient mockClient) {
 }
 
 void main() {
+  testWidgets('Homeowner edits the residency type of a current resident', (
+    WidgetTester tester,
+  ) async {
+    var residencyType = 'PERMANENT';
+    final mockClient = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'PATCH' && path.endsWith('/residents/18')) {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        residencyType = body['residencyType'] as String;
+        return http.Response(jsonEncode({'data': {}}), 200);
+      }
+      final data = path.endsWith('/residencies')
+          ? [
+              {
+                'id': '52',
+                'apartmentId': '1',
+                'moveInDate': '2026-01-01',
+                'moveOutDate': null,
+                'residencyType': residencyType,
+                'resident': {
+                  'id': '18',
+                  'fullName': 'Nguyễn Minh',
+                  'phoneNumber': null,
+                },
+              },
+            ]
+          : {
+              'id': '1',
+              'apartmentNumber': 'A101',
+              'floorNumber': 1,
+              'area': '75.5',
+              'bedroomCount': 2,
+              'saleStatus': 'SOLD',
+              'handoverStatus': 'HANDED_OVER',
+            };
+      return http.Response(
+        jsonEncode({'data': data}),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ApartmentDetailScreen(
+          apiClient: _loggedInClient(mockClient),
+          apartmentId: '1',
+          apartmentTitle: 'A101',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Thường trú'), findsOneWidget);
+    await tester.tap(find.text('Sửa'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tạm trú').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Lưu thay đổi'));
+    await tester.tap(find.text('Lưu thay đổi'));
+    await tester.pumpAndSettle();
+    expect(residencyType, 'TEMPORARY');
+    expect(find.textContaining('Tạm trú'), findsOneWidget);
+  });
+
   testWidgets(
     'ApartmentDetailScreen loads and renders apartment status history tab',
     (WidgetTester tester) async {

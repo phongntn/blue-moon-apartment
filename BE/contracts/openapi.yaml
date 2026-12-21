@@ -417,6 +417,11 @@ paths:
                                             currentOwnership:
                                                 assignmentId: "17"
                                                 homeownerAccountId: "4"
+                                                displayName: Nguyễn Minh
+                                                username: minh
+                                                email: minh@example.com
+                                                phoneNumber: null
+                                                status: ACTIVE
                                 adminUnassigned:
                                     summary: Chi tiết căn chưa có chủ cho ban quản lý
                                     value:
@@ -978,6 +983,38 @@ paths:
                 "413": { $ref: "#/components/responses/PayloadTooLarge" }
                 "500": { $ref: "#/components/responses/InternalError" }
 
+    /apartments/{apartmentId}/available-residents:
+        get:
+            operationId: listAvailableResidents
+            tags: [Residencies]
+            summary: Tìm cư dân hiện không cư trú tại chung cư
+            description: >
+                Chỉ ADMIN được tra cứu. Trả các hồ sơ khớp tên, không có lượt cư trú
+                đang hiệu lực tại bất kỳ căn hộ nào theo ngày Việt Nam.
+            parameters:
+                - $ref: "#/components/parameters/ResidencyApartmentId"
+                - name: q
+                  in: query
+                  description: Một phần họ tên, không phân biệt chữ hoa và chữ thường.
+                  schema: { type: string, maxLength: 150 }
+            responses:
+                "200":
+                    description: Danh sách hồ sơ cư dân có thể chọn.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [data]
+                                properties:
+                                    data:
+                                        type: array
+                                        items: { $ref: "#/components/schemas/Resident" }
+                "400": { $ref: "#/components/responses/InvalidBody" }
+                "401": { $ref: "#/components/responses/Unauthorized" }
+                "403": { $ref: "#/components/responses/OperationForbidden" }
+                "404": { $ref: "#/components/responses/ResidencyApartmentNotFound" }
+                "500": { $ref: "#/components/responses/InternalError" }
+
     /apartments/{apartmentId}/residents/{residentId}:
         patch:
             operationId: updateApartmentResident
@@ -987,6 +1024,7 @@ paths:
                 ADMIN hoặc HOMEOWNER đang được gán căn hộ có thể cập nhật cư dân
                 đang cư trú tại căn. Gửi ít nhất một trường. Bỏ qua trường nào thì giữ nguyên
                 trường đó. Gửi phoneNumber null để xóa số điện thoại.
+                residencyType cập nhật loại của lượt cư trú hiện tại tại căn hộ.
             parameters:
                 - $ref: "#/components/parameters/ResidencyApartmentId"
                 - $ref: "#/components/parameters/ResidentId"
@@ -3035,10 +3073,15 @@ components:
                       currentOwnership:
                           description: Chỉ trả cho ADMIN. Null khi căn chưa có lần gán đang hiệu lực.
                           type: [object, "null"]
-                          required: [assignmentId, homeownerAccountId]
+                          required: [assignmentId, homeownerAccountId, displayName, username, email, phoneNumber, status]
                           properties:
                               assignmentId: { type: string }
                               homeownerAccountId: { type: string }
+                              displayName: { type: string }
+                              username: { type: string }
+                              email: { type: string, format: email }
+                              phoneNumber: { type: [string, "null"] }
+                              status: { type: string }
 
         ApartmentSaleStatus:
             type: string
@@ -3187,9 +3230,11 @@ components:
             anyOf:
                 - required: [fullName]
                 - required: [phoneNumber]
+                - required: [residencyType]
             properties:
                 fullName: { type: string, minLength: 1, maxLength: 150, pattern: '\S' }
                 phoneNumber: { type: [string, "null"], minLength: 1, maxLength: 30, pattern: '\S' }
+                residencyType: { type: string, minLength: 1, maxLength: 50, pattern: '\S' }
 
         Resident:
             type: object

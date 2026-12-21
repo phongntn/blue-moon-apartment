@@ -120,6 +120,11 @@ void main() {
               'currentOwnership': {
                 'assignmentId': '17',
                 'homeownerAccountId': '4',
+                'displayName': 'Chủ nhà hiện tại',
+                'username': 'chu_nha',
+                'email': 'owner@example.com',
+                'phoneNumber': '0901234567',
+                'status': 'ACTIVE',
               },
             },
           }),
@@ -130,6 +135,23 @@ void main() {
       if (path.endsWith('/apartments/101/residencies')) {
         return http.Response(
           jsonEncode({'data': []}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/accounts') && request.method == 'GET') {
+        return http.Response(
+          jsonEncode({
+            'data': [
+              {
+                'id': '5',
+                'displayName': 'Chủ nhà mới',
+                'username': 'chu_moi',
+                'role': 'HOMEOWNER',
+                'status': 'ACTIVE',
+              },
+            ],
+          }),
           200,
           headers: {'content-type': 'application/json; charset=utf-8'},
         );
@@ -166,6 +188,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Chuyển chủ căn hộ'), findsOneWidget);
+    expect(find.textContaining('0901234567'), findsOneWidget);
+    expect(find.textContaining('homeownerAccountId'), findsNothing);
     await tester.tap(find.text('Chuyển chủ căn hộ'));
     await tester.pumpAndSettle();
 
@@ -173,12 +197,12 @@ void main() {
       of: find.byType(Dialog),
       matching: find.byType(TextFormField),
     );
-    await tester.enterText(fields.at(0), '5');
-    await tester.enterText(fields.at(1), 'Chuyển nhượng căn hộ');
+    await tester.tap(find.text('Chủ nhà mới (chu_moi)'));
+    await tester.enterText(fields.at(0), 'Chuyển nhượng căn hộ');
     await tester.tap(find.text('Xác nhận chuyển chủ'));
     await tester.pumpAndSettle();
 
-    expect(find.text('409 OWNERSHIP_CHANGED (BR-OWN-01):'), findsOneWidget);
+    expect(find.text('Chủ sở hữu đã thay đổi'), findsOneWidget);
     expect(find.text('Tải lại chi tiết căn hộ'), findsOneWidget);
   });
 
@@ -291,6 +315,8 @@ void main() {
 
     var hasResidency = false;
     var movedOut = false;
+    var residencyType = 'PERMANENT';
+    String? selectedResidentId;
 
     final mockClient = MockClient((request) async {
       final path = request.url.path;
@@ -356,7 +382,7 @@ void main() {
                   'apartmentId': '101',
                   'moveInDate': '2026-12-03',
                   'moveOutDate': null,
-                  'residencyType': 'PERMANENT',
+                  'residencyType': residencyType,
                   'resident': {
                     'id': '18',
                     'fullName': 'Nguyễn Minh',
@@ -372,7 +398,11 @@ void main() {
       }
       if (path.endsWith('/apartments/101/residencies') &&
           request.method == 'POST') {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        selectedResidentId = body['residentId'] as String?;
         hasResidency = true;
+        movedOut = false;
+        residencyType = body['residencyType'] as String;
         return http.Response(
           jsonEncode({
             'data': {
@@ -380,7 +410,7 @@ void main() {
               'apartmentId': '101',
               'moveInDate': '2026-12-03',
               'moveOutDate': null,
-              'residencyType': 'PERMANENT',
+              'residencyType': residencyType,
               'resident': {
                 'id': '18',
                 'fullName': 'Nguyễn Minh',
@@ -391,6 +421,27 @@ void main() {
           201,
           headers: {'content-type': 'application/json; charset=utf-8'},
         );
+      }
+      if (path.endsWith('/apartments/101/available-residents')) {
+        final search = request.url.queryParameters['q'] ?? '';
+        return http.Response(
+          jsonEncode({
+            'data': [
+              if (movedOut && 'Nguyễn Minh'.contains(search))
+                {'id': '18', 'fullName': 'Nguyễn Minh', 'phoneNumber': null},
+              if ('Lê Văn An'.contains(search))
+                {'id': '19', 'fullName': 'Lê Văn An', 'phoneNumber': '0901234567'},
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/apartments/101/residents/18') &&
+          request.method == 'PATCH') {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        residencyType = body['residencyType'] as String;
+        return http.Response(jsonEncode({'data': {}}), 200);
       }
       if (path.endsWith('/apartments/101/residencies/52/move-out') &&
           request.method == 'PATCH') {
@@ -448,6 +499,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Nguyễn Minh'), findsOneWidget);
+    expect(find.text('Thường trú'), findsOneWidget);
+    await tester.tap(find.text('Sửa'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tạm trú').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lưu thay đổi'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tạm trú'), findsOneWidget);
 
     await tester.tap(find.text('Ra ở'));
     await tester.pumpAndSettle();
@@ -455,6 +516,30 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Nguyễn Minh'), findsNothing);
+
+    await tester.tap(find.text('Ghi nhận vào ở'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Đã có hồ sơ'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)).first,
+      'Nguyễn Minh',
+    );
+    await tester.tap(find.text('Tìm'));
+    await tester.pumpAndSettle();
+    expect(find.text('Lê Văn An'), findsNothing);
+    await tester.tap(find.descendant(
+      of: find.byType(ListTile),
+      matching: find.text('Nguyễn Minh'),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(
+      of: find.byType(Dialog),
+      matching: find.text('Ghi nhận vào ở'),
+    ));
+    await tester.pumpAndSettle();
+    expect(selectedResidentId, '18');
+    expect(find.text('Nguyễn Minh'), findsOneWidget);
   });
 
   testWidgets(
@@ -1781,6 +1866,11 @@ void main() {
                   : {
                       'assignmentId': '77',
                       'homeownerAccountId': ownerId,
+                      'displayName': 'Lan',
+                      'username': 'lan',
+                      'email': 'lan@example.com',
+                      'phoneNumber': '0901234567',
+                      'status': 'ACTIVE',
                     },
             },
           }),
@@ -1912,25 +2002,25 @@ void main() {
 
     await tester.tap(find.text('Gán chủ lần đầu'));
     await tester.pumpAndSettle();
-    expect(find.text('#5 · Lan (lan)'), findsOneWidget);
-    await tester.tap(find.text('#5 · Lan (lan)'));
+    expect(find.text('Lan (lan)'), findsOneWidget);
+    await tester.tap(find.text('Lan (lan)'));
     await tester.pumpAndSettle();
     final reasonField = find.descendant(
       of: find.byType(Dialog),
       matching: find.byType(TextFormField),
     );
-    await tester.enterText(reasonField.at(1), 'Gán chủ qua tra cứu BE-19');
+    await tester.enterText(reasonField, 'Gán chủ qua tra cứu');
     await tester.tap(find.text('Xác nhận gán chủ'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('homeownerAccountId: #5'), findsOneWidget);
+    expect(find.textContaining('Họ và tên: Lan'), findsOneWidget);
 
     // BE-20: Update apartment sale status and see history entry
     await tester.tap(find.text('Cập nhật trạng thái bán / bàn giao'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Lưu trạng thái'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('SALE_STATUS: UNSOLD → SOLD'));
-    expect(find.text('SALE_STATUS: UNSOLD → SOLD'), findsOneWidget);
+    await tester.ensureVisible(find.text('Mua bán: Chưa bán → Đã bán'));
+    expect(find.text('Mua bán: Chưa bán → Đã bán'), findsOneWidget);
 
     // PR #18: Monthly pass BEFORE_REQUESTED_START_MONTH error message
     await tester.tap(find.text('Quản lý Gửi xe'));

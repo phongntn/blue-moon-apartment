@@ -41,6 +41,7 @@ class ApartmentService {
     required String residentId,
     required String fullName,
     String? phoneNumber,
+    String? residencyType,
   }) async {
     final trimmedPhone = phoneNumber?.trim();
     await apiClient.patch(
@@ -50,6 +51,7 @@ class ApartmentService {
         'phoneNumber': (trimmedPhone == null || trimmedPhone.isEmpty)
             ? null
             : trimmedPhone,
+        if (residencyType != null) 'residencyType': residencyType,
       },
     );
   }

@@ -88,8 +88,9 @@ class _ApartmentDetailScreenState extends State<ApartmentDetailScreen> {
     });
 
     try {
-      final history =
-          await _apartmentService.getStatusHistory(widget.apartmentId);
+      final history = await _apartmentService.getStatusHistory(
+        widget.apartmentId,
+      );
       if (!mounted) return;
       setState(() {
         _statusHistory = history;
@@ -108,7 +109,8 @@ class _ApartmentDetailScreenState extends State<ApartmentDetailScreen> {
     } catch (_) {
       if (mounted) {
         setState(
-          () => _statusHistoryError = 'Không thể tải lịch sử trạng thái căn hộ.',
+          () =>
+              _statusHistoryError = 'Không thể tải lịch sử trạng thái căn hộ.',
         );
       }
     } finally {
@@ -116,7 +118,7 @@ class _ApartmentDetailScreenState extends State<ApartmentDetailScreen> {
     }
   }
 
-  Future<void> _openEditResidentSheet(Resident resident) async {
+  Future<void> _openEditResidentSheet(ResidencyItem residency) async {
     final updated = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -126,7 +128,7 @@ class _ApartmentDetailScreenState extends State<ApartmentDetailScreen> {
       builder: (_) => _EditResidentSheet(
         apartmentService: _apartmentService,
         apartmentId: widget.apartmentId,
-        resident: resident,
+        residency: residency,
       ),
     );
     if (updated == true && mounted) {
@@ -336,7 +338,7 @@ class _ApartmentDetailScreenState extends State<ApartmentDetailScreen> {
         isThreeLine: true,
         trailing: (r != null && item.isCurrent)
             ? OutlinedButton(
-                onPressed: () => _openEditResidentSheet(r),
+                onPressed: () => _openEditResidentSheet(item),
                 child: const Text('Sửa'),
               )
             : null,
@@ -375,12 +377,12 @@ class _ApartmentDetailScreenState extends State<ApartmentDetailScreen> {
 class _EditResidentSheet extends StatefulWidget {
   final ApartmentService apartmentService;
   final String apartmentId;
-  final Resident resident;
+  final ResidencyItem residency;
 
   const _EditResidentSheet({
     required this.apartmentService,
     required this.apartmentId,
-    required this.resident,
+    required this.residency,
   });
 
   @override
@@ -391,14 +393,17 @@ class _EditResidentSheetState extends State<_EditResidentSheet> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameCtrl;
   late final TextEditingController _phoneCtrl;
+  late String _residencyType;
   bool _saving = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
-    _nameCtrl = TextEditingController(text: widget.resident.fullName);
-    _phoneCtrl = TextEditingController(text: widget.resident.phoneNumber ?? '');
+    final resident = widget.residency.resident!;
+    _nameCtrl = TextEditingController(text: resident.fullName);
+    _phoneCtrl = TextEditingController(text: resident.phoneNumber ?? '');
+    _residencyType = widget.residency.residencyType;
   }
 
   @override
@@ -418,9 +423,12 @@ class _EditResidentSheetState extends State<_EditResidentSheet> {
     try {
       await widget.apartmentService.updateResident(
         apartmentId: widget.apartmentId,
-        residentId: widget.resident.id,
+        residentId: widget.residency.resident!.id,
         fullName: _nameCtrl.text,
         phoneNumber: _phoneCtrl.text,
+        residencyType: _residencyType == widget.residency.residencyType
+            ? null
+            : _residencyType,
       );
       if (!mounted) return;
       Navigator.of(context).pop(true);
@@ -436,7 +444,7 @@ class _EditResidentSheetState extends State<_EditResidentSheet> {
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
-    return Padding(
+    return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(20, 16, 20, 24 + bottomInset),
       child: Form(
         key: _formKey,
@@ -461,7 +469,7 @@ class _EditResidentSheetState extends State<_EditResidentSheet> {
             ),
             const SizedBox(height: 4),
             const Text(
-              'Chủ nhà chỉ sửa được tên & số điện thoại của người đang cư trú.',
+              'Cập nhật họ tên, số điện thoại và loại cư trú của người đang ở.',
               style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
             ),
             const SizedBox(height: 16),
@@ -491,6 +499,28 @@ class _EditResidentSheetState extends State<_EditResidentSheet> {
                 helperText: 'Xóa trắng ô này nếu muốn xóa số điện thoại.',
                 border: OutlineInputBorder(),
               ),
+            ),
+            const SizedBox(height: 14),
+            DropdownButtonFormField<String>(
+              initialValue: _residencyType,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Loại cư trú',
+                border: OutlineInputBorder(),
+              ),
+              items: {...residencyTypes, widget.residency.residencyType}
+                  .map(
+                    (t) => DropdownMenuItem(
+                      value: t,
+                      child: Text(formatResidencyType(t)),
+                    ),
+                  )
+                  .toList(),
+              onChanged: _saving
+                  ? null
+                  : (value) {
+                      if (value != null) setState(() => _residencyType = value);
+                    },
             ),
             const SizedBox(height: 18),
             Row(

@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../../core/api_client.dart';
 import 'apartment_models.dart';
 
@@ -20,7 +21,6 @@ class OwnershipModal extends StatefulWidget {
 
 class _OwnershipModalState extends State<OwnershipModal> {
   final _formKey = GlobalKey<FormState>();
-  final _accountIdCtrl = TextEditingController();
   final _reasonCtrl = TextEditingController();
   final _searchCtrl = TextEditingController();
 
@@ -28,6 +28,8 @@ class _OwnershipModalState extends State<OwnershipModal> {
   bool _searching = false;
   bool _ownershipConflict = false;
   String? _errorMessage;
+  String? _lookupError;
+  AccountLookupItem? _selectedAccount;
   List<AccountLookupItem> _accounts = const [];
 
   bool get _isTransfer => widget.apartment.currentOwnership != null;
@@ -40,14 +42,17 @@ class _OwnershipModalState extends State<OwnershipModal> {
 
   @override
   void dispose() {
-    _accountIdCtrl.dispose();
     _reasonCtrl.dispose();
     _searchCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _searchAccounts() async {
-    setState(() => _searching = true);
+    if (_searching || _submitting || _ownershipConflict) return;
+    setState(() {
+      _searching = true;
+      _lookupError = null;
+    });
     final params = <String, String>{
       'role': 'HOMEOWNER',
       'status': 'ACTIVE',
@@ -68,8 +73,12 @@ class _OwnershipModalState extends State<OwnershipModal> {
             .toList();
       });
     } catch (_) {
-      // Giữ danh sách trống nếu server chưa hỗ trợ hoặc không tra cứu được;
-      // quản trị viên vẫn nhập tay homeownerAccountId được.
+      if (mounted) {
+        setState(() {
+          _accounts = const [];
+          _lookupError = 'Không thể tra cứu tài khoản. Vui lòng thử lại.';
+        });
+      }
     } finally {
       if (mounted) setState(() => _searching = false);
     }
@@ -77,13 +86,18 @@ class _OwnershipModalState extends State<OwnershipModal> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    final account = _selectedAccount;
+    if (account == null) {
+      setState(() => _errorMessage = 'Vui lòng chọn tài khoản chủ nhà.');
+      return;
+    }
     setState(() {
       _submitting = true;
       _ownershipConflict = false;
       _errorMessage = null;
     });
 
-    final accountId = _accountIdCtrl.text.trim();
+    final accountId = account.id;
     final reason = _reasonCtrl.text.trim();
 
     try {
@@ -100,10 +114,7 @@ class _OwnershipModalState extends State<OwnershipModal> {
       } else {
         await widget.apiClient.post(
           '/apartments/${widget.apartment.id}/ownership-assignments',
-          body: {
-            'homeownerAccountId': accountId,
-            'reason': reason,
-          },
+          body: {'homeownerAccountId': accountId, 'reason': reason},
         );
       }
 
@@ -136,15 +147,15 @@ class _OwnershipModalState extends State<OwnershipModal> {
       case 'SAME_HOMEOWNER':
         return 'Tài khoản nhận trùng với chủ hiện tại, vui lòng chọn tài khoản khác.';
       case 'INVALID_HOMEOWNER':
-        return 'Tài khoản nhận không tồn tại, không phải HOMEOWNER hoặc đang bị khóa.';
+        return 'Tài khoản chủ nhà đã chọn không còn hoạt động. Vui lòng chọn tài khoản khác.';
       case 'APARTMENT_ALREADY_ASSIGNED':
         return 'Căn hộ đã có lịch sử gán chủ. Vui lòng tải lại chi tiết căn để thực hiện chuyển chủ.';
       case 'OWNERSHIP_PERIOD_CONFLICT':
-        return 'Xung đột khoảng hiệu lực gán chủ. Vui lòng tải lại chi tiết căn và kiểm tra lại.';
+        return 'Thông tin gán chủ bị trùng về thời gian hiệu lực. Vui lòng tải lại chi tiết căn hộ.';
       case 'INVALID_INPUT':
-        return 'Dữ liệu không hợp lệ. Kiểm tra ID tài khoản (số nguyên dương) và lý do (1–500 ký tự).';
+        return 'Dữ liệu không hợp lệ. Kiểm tra tài khoản đã chọn và lý do (1–500 ký tự).';
       default:
-        return e.message;
+        return 'Không thể cập nhật chủ sở hữu. Vui lòng thử lại.';
     }
   }
 
@@ -181,9 +192,12 @@ class _OwnershipModalState extends State<OwnershipModal> {
                 const SizedBox(height: 6),
                 Text(
                   _isTransfer
-                      ? 'Kết thúc lần gán hiện tại và tạo lần gán mới trong cùng một giao dịch (BR-OWN-01).'
-                      : 'Tạo bản ghi gán chủ đầu tiên cho căn hộ chưa có chủ.',
-                  style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                      ? 'Chọn chủ sở hữu mới và nhập lý do chuyển chủ.'
+                      : 'Chọn chủ sở hữu đầu tiên và nhập lý do gán chủ.',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Color(0xFF64748B),
+                  ),
                 ),
                 const SizedBox(height: 16),
 
@@ -199,7 +213,7 @@ class _OwnershipModalState extends State<OwnershipModal> {
                       border: Border.all(color: const Color(0xFFCBD5E1)),
                     ),
                     child: Text(
-                      'Chủ hiện tại: homeownerAccountId = #${currentOwner.homeownerAccountId} · expectedAssignmentId = #${currentOwner.assignmentId}',
+                      'Chủ hiện tại: ${currentOwner.displayName ?? currentOwner.username ?? 'Chưa có thông tin'}',
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -226,7 +240,7 @@ class _OwnershipModalState extends State<OwnershipModal> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const Text(
-                        'Tra cứu tài khoản Chủ nhà đang ACTIVE (BE-19)',
+                        'Chọn tài khoản chủ nhà đang hoạt động',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
@@ -243,7 +257,8 @@ class _OwnershipModalState extends State<OwnershipModal> {
                               onSubmitted: (_) => _searchAccounts(),
                               decoration: const InputDecoration(
                                 isDense: true,
-                                hintText: 'Tìm theo tên, username hoặc email...',
+                                hintText:
+                                    'Tìm theo tên, tên đăng nhập hoặc email...',
                                 filled: true,
                                 fillColor: Colors.white,
                                 border: OutlineInputBorder(),
@@ -252,38 +267,63 @@ class _OwnershipModalState extends State<OwnershipModal> {
                           ),
                           const SizedBox(width: 8),
                           OutlinedButton(
-                            onPressed: (_searching || _ownershipConflict || _submitting)
+                            onPressed:
+                                (_searching ||
+                                    _ownershipConflict ||
+                                    _submitting)
                                 ? null
                                 : _searchAccounts,
                             child: Text(_searching ? 'Đang tìm...' : 'Tìm'),
                           ),
                         ],
                       ),
+                      if (_lookupError != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          _lookupError!,
+                          style: const TextStyle(color: Color(0xFFB91C1C)),
+                        ),
+                      ] else if (!_searching && _accounts.isEmpty) ...[
+                        const SizedBox(height: 8),
+                        const Text('Không tìm thấy tài khoản phù hợp.'),
+                      ],
                       if (_accounts.isNotEmpty) ...[
                         const SizedBox(height: 8),
                         Wrap(
                           spacing: 6,
                           runSpacing: 6,
                           children: _accounts.map((acc) {
-                            final isCurrent = _isTransfer &&
+                            final isCurrent =
+                                _isTransfer &&
                                 acc.id == currentOwner?.homeownerAccountId;
-                            return ActionChip(
+                            return ChoiceChip(
+                              selected: _selectedAccount?.id == acc.id,
                               label: Text(
-                                '#${acc.id} · ${acc.displayName} (${acc.username})'
-                                '${isCurrent ? ' [Đang giữ căn]' : ''}',
+                                '${acc.displayName} (${acc.username})'
+                                '${isCurrent ? ' · Chủ hiện tại' : ''}',
                                 style: const TextStyle(fontSize: 11),
                               ),
-                              onPressed: (isCurrent ||
+                              onSelected:
+                                  (isCurrent ||
                                       _ownershipConflict ||
                                       _submitting)
                                   ? null
-                                  : () {
+                                  : (selected) {
                                       setState(() {
-                                        _accountIdCtrl.text = acc.id;
+                                        _selectedAccount = selected
+                                            ? acc
+                                            : null;
+                                        _errorMessage = null;
                                       });
                                     },
                             );
                           }).toList(),
+                        ),
+                      ],
+                      if (_selectedAccount != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          'Đã chọn: ${_selectedAccount!.displayName} (${_selectedAccount!.username})',
                         ),
                       ],
                     ],
@@ -292,38 +332,13 @@ class _OwnershipModalState extends State<OwnershipModal> {
                 const SizedBox(height: 14),
 
                 TextFormField(
-                  controller: _accountIdCtrl,
-                  enabled: !_ownershipConflict && !_submitting,
-                  decoration: InputDecoration(
-                    labelText: 'ID Tài khoản Chủ nhà nhận (homeownerAccountId) *',
-                    hintText: 'Ví dụ: 5',
-                    helperText: _isTransfer
-                        ? 'BR-OWN-05: Phải là tài khoản HOMEOWNER đang ACTIVE và khác chủ hiện tại (#${currentOwner?.homeownerAccountId}).'
-                        : 'BR-OWN-05: Phải là tài khoản HOMEOWNER đang ACTIVE.',
-                    border: const OutlineInputBorder(),
-                  ),
-                  validator: (v) {
-                    final val = v?.trim() ?? '';
-                    if (!RegExp(r'^[1-9][0-9]{0,18}$').hasMatch(val)) {
-                      return 'Vui lòng nhập ID tài khoản là số nguyên dương hợp lệ.';
-                    }
-                    if (_isTransfer &&
-                        val == currentOwner?.homeownerAccountId) {
-                      return 'Tài khoản nhận phải khác chủ hiện tại (#${currentOwner?.homeownerAccountId}).';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 16),
-
-                TextFormField(
                   controller: _reasonCtrl,
                   enabled: !_ownershipConflict && !_submitting,
                   maxLines: 3,
                   decoration: const InputDecoration(
-                    labelText: 'Lý do gán / chuyển chủ (reason) *',
+                    labelText: 'Lý do gán / chuyển chủ *',
                     hintText: 'Ví dụ: Bàn giao cho chủ mới theo hợp đồng...',
-                    helperText: 'Bắt buộc 1–500 ký tự sau khi bỏ khoảng trắng 2 đầu.',
+                    helperText: 'Nhập tối đa 500 ký tự.',
                     border: OutlineInputBorder(),
                   ),
                   validator: (v) {
@@ -348,8 +363,8 @@ class _OwnershipModalState extends State<OwnershipModal> {
                   ),
                   child: Text(
                     _isTransfer
-                        ? 'BR-OWN-02 & BR-OWN-04: Có hiệu lực ngay sau khi lưu. Chủ cũ (#${currentOwner?.homeownerAccountId}) mất quyền xem căn ${widget.apartment.apartmentNumber} ngay lập tức; hồ sơ cư trú và hóa đơn được giữ nguyên.'
-                        : 'BR-OWN-04: Quyền xem căn hộ của chủ nhà mới có hiệu lực ngay sau khi lưu thành công.',
+                        ? 'Chủ mới có quyền xem căn hộ ngay sau khi lưu. Chủ cũ sẽ mất quyền truy cập căn hộ này.'
+                        : 'Chủ nhà có quyền xem căn hộ ngay sau khi lưu.',
                     style: const TextStyle(
                       fontSize: 11,
                       color: Color(0xFF92400E),
@@ -378,8 +393,8 @@ class _OwnershipModalState extends State<OwnershipModal> {
                           _submitting
                               ? 'Đang xử lý...'
                               : (_isTransfer
-                                  ? 'Xác nhận chuyển chủ'
-                                  : 'Xác nhận gán chủ'),
+                                    ? 'Xác nhận chuyển chủ'
+                                    : 'Xác nhận gán chủ'),
                         ),
                       ),
                   ],
@@ -418,7 +433,7 @@ class _OwnershipModalState extends State<OwnershipModal> {
                   children: [
                     if (_ownershipConflict) ...[
                       const Text(
-                        '409 OWNERSHIP_CHANGED (BR-OWN-01):',
+                        'Chủ sở hữu đã thay đổi',
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.bold,
@@ -442,8 +457,9 @@ class _OwnershipModalState extends State<OwnershipModal> {
           if (_ownershipConflict) ...[
             const SizedBox(height: 12),
             FilledButton.icon(
-              onPressed: () => Navigator.of(context)
-                  .pop(OwnershipModalResult.reloadRequired),
+              onPressed: () =>
+                  Navigator.of(context)
+                      .pop(OwnershipModalResult.reloadRequired),
               icon: const Icon(Icons.refresh, size: 16),
               label: const Text('Tải lại chi tiết căn hộ'),
               style: FilledButton.styleFrom(

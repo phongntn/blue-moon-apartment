@@ -79,6 +79,28 @@ export function listResidencies(apartmentId: bigint, scope: ApartmentScope, curr
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
+export async function listAvailableResidents(apartmentId: bigint, today: Date, name: string) {
+    const apartment = await prisma.apartment.findUnique({
+        where: { apartment_id: apartmentId },
+        select: { apartment_id: true },
+    });
+    if (!apartment) return { kind: "apartment-not-found" } as const;
+
+    const rows = await prisma.$queryRaw<ResidentRow[]>`
+        SELECT r.resident_id, r.full_name, r.phone_number
+        FROM blue_moon.resident r
+        WHERE strpos(lower(r.full_name), lower(${name})) > 0
+          AND NOT EXISTS (
+              SELECT 1 FROM blue_moon.residency s
+              WHERE s.resident_id = r.resident_id
+                AND s.move_in_date <= ${today}::date
+                AND (s.move_out_date IS NULL OR s.move_out_date > ${today}::date)
+          )
+        ORDER BY r.full_name, r.resident_id
+    `;
+    return { kind: "ok", rows } as const;
+}
+
 type MoveInInput = {
     apartmentId: bigint;
     moveInDate: Date;
@@ -150,6 +172,7 @@ export function updateResident(
     residentId: bigint,
     scope: ApartmentScope,
     edits: ResidentEdits,
+    residencyType?: string,
 ) {
     return prisma.$transaction(async (tx) => {
         // Ownership transfers take the same apartment lock.
@@ -164,10 +187,20 @@ export function updateResident(
                 resident_id: residentId,
                 ...activeResidencyWhere(businessDate()),
             },
-            select: { residency_id: true },
+            select: { residency_id: true, resident: { select: residentSelect } },
         });
         if (!residency) return { kind: "resident-not-found" } as const;
 
+        if (residencyType !== undefined) {
+            await tx.residency.update({
+                where: { residency_id: residency.residency_id },
+                data: { residency_type: residencyType },
+            });
+        }
+
+        if (Object.keys(edits).length === 0) {
+            return { kind: "ok", row: residency.resident } as const;
+        }
         const row = await tx.resident.update({
             where: { resident_id: residentId },
             data: edits,

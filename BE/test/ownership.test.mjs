@@ -39,6 +39,11 @@ describe("Ownership", () => {
         assert.deepEqual((await detail(admin.accessToken)).currentOwnership, {
             assignmentId: assignment.id,
             homeownerAccountId: previousOwner.user.id,
+            displayName: previousOwner.user.displayName,
+            username: previousOwner.user.username,
+            email: `${previousOwner.user.username}@blue-moon.test`,
+            phoneNumber: null,
+            status: "ACTIVE",
         });
         assert.equal(Object.hasOwn(await detail(previousOwner.accessToken), "currentOwnership"), false);
     });
@@ -62,6 +67,49 @@ describe("Ownership", () => {
             token,
             body: { ...body, expectedAssignmentId: assignment.id },
         });
+    });
+
+    test("only the current homeowner or admin can edit residency type, and lookup excludes current residents", async () => {
+        const [apartment, other] = await Promise.all([app.createApartment(), app.createApartment()]);
+        await assign(apartment.id);
+        await assign(other.id, nextOwner);
+        const token = admin.accessToken;
+        const name = `Cư dân ${apartment.apartmentNumber}`;
+        const path = `/apartments/${apartment.id}/residencies`;
+        const lookup = `/apartments/${other.id}/available-residents?q=${encodeURIComponent(name.toLowerCase())}`;
+        const created = await app.ok(201, "POST", path, {
+            token,
+            body: { resident: { fullName: name }, moveInDate: "2025-01-01", residencyType: "PERMANENT" },
+        });
+        const editPath = `/apartments/${apartment.id}/residents/${created.resident.id}`;
+        assert.deepEqual(await app.ok(200, "GET", lookup, { token }), []);
+        await app.expectError(403, "FORBIDDEN", "GET", lookup, { token: nextOwner.accessToken });
+        await app.expectError(404, "APARTMENT_NOT_FOUND", "PATCH", editPath, {
+            token: nextOwner.accessToken, body: { residencyType: "TENANT" },
+        });
+        await app.expectError(400, "INVALID_INPUT", "PATCH", editPath, {
+            token, body: { residencyType: "" },
+        });
+        await app.ok(200, "PATCH", editPath, {
+            token: previousOwner.accessToken, body: { residencyType: "TEMPORARY" },
+        });
+        assert.equal((await app.ok(200, "GET", path, { token }))[0].residencyType, "TEMPORARY");
+        await app.ok(200, "PATCH", editPath, {
+            token, body: { fullName: name, residencyType: "TENANT" },
+        });
+        await app.ok(200, "PATCH", `${path}/${created.id}/move-out`, {
+            token, body: { moveOutDate: "2025-01-02" },
+        });
+        assert.deepEqual(await app.ok(200, "GET", lookup, { token }), [created.resident]);
+        await app.expectError(404, "RESIDENT_NOT_FOUND", "PATCH", editPath, {
+            token, body: { residencyType: "PERMANENT" },
+        });
+        await app.ok(201, "POST", `/apartments/${other.id}/residencies`, {
+            token,
+            body: { residentId: created.resident.id, moveInDate: "2025-01-02", residencyType: "PERMANENT" },
+        });
+        assert.deepEqual(await app.ok(200, "GET", lookup, { token }), []);
+        assert.equal((await app.ok(200, "GET", `${path}?scope=all`, { token }))[0].residencyType, "TENANT");
     });
 
     test("transferring with another apartment's expectedAssignmentId receives OWNERSHIP_CHANGED", async () => {

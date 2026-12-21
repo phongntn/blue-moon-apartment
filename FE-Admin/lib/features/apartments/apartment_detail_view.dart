@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../../core/api_client.dart';
 import 'apartment_models.dart';
 import 'ownership_modal.dart';
@@ -47,8 +48,9 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
       final scope = _showHistory ? 'all' : 'current';
       final results = await Future.wait([
         widget.apiClient.get('/apartments/${widget.apartmentId}'),
-        widget.apiClient
-            .get('/apartments/${widget.apartmentId}/residencies?scope=$scope'),
+        widget.apiClient.get(
+          '/apartments/${widget.apartmentId}/residencies?scope=$scope',
+        ),
       ]);
 
       final detailJson = results[0]['data'] as Map<String, dynamic>;
@@ -56,8 +58,9 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
 
       List<ApartmentStatusHistoryEntry> historyList = const [];
       try {
-        final histRes = await widget.apiClient
-            .get('/apartments/${widget.apartmentId}/status-history');
+        final histRes = await widget.apiClient.get(
+          '/apartments/${widget.apartmentId}/status-history',
+        );
         final histRaw = (histRes['data'] as List<dynamic>?) ?? const [];
         historyList = histRaw
             .map(
@@ -79,7 +82,13 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
         _statusHistory = historyList;
       });
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) {
+        setState(
+          () => _error = e.statusCode == 404
+              ? 'Không tìm thấy căn hộ.'
+              : 'Không thể tải chi tiết căn hộ. Vui lòng thử lại.',
+        );
+      }
     } catch (_) {
       if (mounted) {
         setState(() => _error = 'Không thể tải chi tiết căn hộ.');
@@ -96,10 +105,8 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
     final result = await showDialog<OwnershipModalResult>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => OwnershipModal(
-        apiClient: widget.apiClient,
-        apartment: detail,
-      ),
+      builder: (_) =>
+          OwnershipModal(apiClient: widget.apiClient, apartment: detail),
     );
 
     if (!mounted) return;
@@ -126,10 +133,8 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
     final updated = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _ApartmentStatusModal(
-        apiClient: widget.apiClient,
-        apartment: detail,
-      ),
+      builder: (_) =>
+          _ApartmentStatusModal(apiClient: widget.apiClient, apartment: detail),
     );
     if (updated == true && mounted) {
       _loadData();
@@ -151,14 +156,14 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
     if (created == true && mounted) _loadData();
   }
 
-  Future<void> _openEditResidentModal(Resident resident) async {
+  Future<void> _openEditResidentModal(ResidencyItem residency) async {
     final updated = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (_) => EditResidentModal(
         apiClient: widget.apiClient,
         apartmentId: widget.apartmentId,
-        resident: resident,
+        residency: residency,
       ),
     );
     if (updated == true && mounted) _loadData();
@@ -205,13 +210,6 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
                         fontSize: 20,
                         fontWeight: FontWeight.bold,
                         color: Color(0xFF1E293B),
-                      ),
-                    ),
-                    Text(
-                      'ID căn: #${widget.apartmentId} · GET /api/v1/apartments/${widget.apartmentId}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Color(0xFF64748B),
                       ),
                     ),
                   ],
@@ -285,7 +283,7 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'Thông tin căn hộ (APT-02)',
+            'Thông tin căn hộ',
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w600,
@@ -295,8 +293,8 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
           const SizedBox(height: 10),
           Text(
             '• Số căn: ${d.apartmentNumber} · Tầng: ${d.floorNumber} · Diện tích: ${d.area} m²\n'
-            '• Số phòng ngủ: ${d.bedroomCount ?? '-'} · Trạng thái bán: ${d.saleStatus}\n'
-            '• Trạng thái bàn giao: ${d.handoverStatus}',
+            '• Số phòng ngủ: ${d.bedroomCount ?? '-'} · Trạng thái bán: ${formatSaleStatus(d.saleStatus)}\n'
+            '• Trạng thái bàn giao: ${formatHandoverStatus(d.handoverStatus)}',
             style: const TextStyle(
               fontSize: 13,
               height: 1.6,
@@ -327,7 +325,7 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'Chủ sở hữu hiện tại (USER-02)',
+            'Chủ sở hữu hiện tại',
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w600,
@@ -337,9 +335,11 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
           const SizedBox(height: 10),
           if (owner != null)
             Text(
-              '• Trạng thái: Đã gán chủ\n'
-              '• assignmentId (expectedAssignmentId): #${owner.assignmentId}\n'
-              '• homeownerAccountId: #${owner.homeownerAccountId}',
+              '• Họ và tên: ${owner.displayName ?? 'Chưa có thông tin'}\n'
+              '• Tên đăng nhập: ${owner.username ?? 'Chưa có thông tin'}\n'
+              '• Email: ${owner.email ?? 'Chưa có thông tin'}\n'
+              '• Số điện thoại: ${owner.phoneNumber ?? 'Chưa cập nhật'}\n'
+              '• Tình trạng tài khoản: ${formatAccountStatus(owner.status)}',
               style: const TextStyle(
                 fontSize: 13,
                 height: 1.6,
@@ -348,8 +348,7 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
             )
           else
             const Text(
-              '• Trạng thái: Chưa có chủ (currentOwnership = null)\n'
-              '• Bấm nút “Gán chủ lần đầu” ở góc phải để gán cho tài khoản HOMEOWNER đang hoạt động.',
+              'Căn hộ chưa có chủ sở hữu. Bấm “Gán chủ lần đầu” để chọn chủ nhà.',
               style: TextStyle(
                 fontSize: 13,
                 height: 1.6,
@@ -372,7 +371,7 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
           runSpacing: 10,
           children: [
             const Text(
-              'Hồ sơ Cư trú tại căn (BE-08)',
+              'Hồ sơ cư trú tại căn',
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w600,
@@ -439,28 +438,38 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
                         children: [
                           Expanded(
                             flex: 2,
-                            child: Text('Cư dân',
-                                style: TextStyle(fontWeight: FontWeight.w600)),
+                            child: Text(
+                              'Cư dân',
+                              style: TextStyle(fontWeight: FontWeight.w600),
+                            ),
                           ),
                           Expanded(
                             flex: 2,
-                            child: Text('Số điện thoại',
-                                style: TextStyle(fontWeight: FontWeight.w600)),
+                            child: Text(
+                              'Số điện thoại',
+                              style: TextStyle(fontWeight: FontWeight.w600),
+                            ),
                           ),
                           Expanded(
                             flex: 2,
-                            child: Text('Loại cư trú',
-                                style: TextStyle(fontWeight: FontWeight.w600)),
+                            child: Text(
+                              'Loại cư trú',
+                              style: TextStyle(fontWeight: FontWeight.w600),
+                            ),
                           ),
                           Expanded(
                             flex: 2,
-                            child: Text('Ngày vào / ra',
-                                style: TextStyle(fontWeight: FontWeight.w600)),
+                            child: Text(
+                              'Ngày vào / ra',
+                              style: TextStyle(fontWeight: FontWeight.w600),
+                            ),
                           ),
                           Expanded(
                             flex: 2,
-                            child: Text('Thao tác',
-                                style: TextStyle(fontWeight: FontWeight.w600)),
+                            child: Text(
+                              'Thao tác',
+                              style: TextStyle(fontWeight: FontWeight.w600),
+                            ),
                           ),
                         ],
                       ),
@@ -488,7 +497,9 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
                             ),
                             Expanded(
                               flex: 2,
-                              child: Text(item.residencyType),
+                              child: Text(
+                                formatResidencyType(item.residencyType),
+                              ),
                             ),
                             Expanded(
                               flex: 2,
@@ -506,16 +517,16 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
                                       children: [
                                         TextButton(
                                           onPressed: () =>
-                                              _openEditResidentModal(
-                                                  item.resident!),
+                                              _openEditResidentModal(item),
                                           child: const Text('Sửa'),
                                         ),
                                         TextButton(
                                           onPressed: () =>
                                               _openMoveOutModal(item),
                                           style: TextButton.styleFrom(
-                                            foregroundColor:
-                                                const Color(0xFFDC2626),
+                                            foregroundColor: const Color(
+                                              0xFFDC2626,
+                                            ),
                                           ),
                                           child: const Text('Ra ở'),
                                         ),
@@ -545,7 +556,7 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const Text(
-          'Lịch sử trạng thái mua bán & bàn giao (BE-20)',
+          'Lịch sử trạng thái mua bán & bàn giao',
           style: TextStyle(
             fontSize: 17,
             fontWeight: FontWeight.bold,
@@ -585,7 +596,7 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
                             children: [
                               Expanded(
                                 child: Text(
-                                  '${h.changeType}: ${h.previousStatus ?? '-'} → ${h.newStatus}',
+                                  '${h.changeTypeLabel}: ${h.statusLabel(h.previousStatus)} → ${h.statusLabel(h.newStatus)}',
                                   style: const TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w600,
@@ -594,7 +605,7 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
                                 ),
                               ),
                               Text(
-                                h.changedAt,
+                                _formatHistoryDate(h.changedAt),
                                 style: const TextStyle(
                                   fontSize: 12,
                                   color: Color(0xFF64748B),
@@ -625,6 +636,14 @@ class _ApartmentDetailViewState extends State<ApartmentDetailView> {
         ],
       ),
     );
+  }
+
+  String _formatHistoryDate(String value) {
+    final date = DateTime.tryParse(value)?.toLocal();
+    if (date == null) return 'Chưa xác định';
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(date.day)}/${two(date.month)}/${date.year} '
+        '${two(date.hour)}:${two(date.minute)}';
   }
 }
 
@@ -686,12 +705,11 @@ class _ApartmentStatusModalState extends State<_ApartmentStatusModal> {
       setState(() {
         if (e.code == 'STATUS_CHANGED') {
           _conflict = true;
-          _error =
-              'Trạng thái căn hộ đã thay đổi trước đó (409 STATUS_CHANGED). Vui lòng tải lại trước khi cập nhật.';
+          _error = 'Trạng thái căn hộ đã thay đổi. Vui lòng tải lại trước khi cập nhật.';
         } else if (e.code == 'SAME_STATUS') {
           _error = 'Trạng thái mới trùng với trạng thái hiện tại.';
         } else {
-          _error = e.message;
+          _error = 'Không thể cập nhật trạng thái căn hộ. Vui lòng thử lại.';
         }
       });
     } catch (_) {
@@ -717,12 +735,14 @@ class _ApartmentStatusModalState extends State<_ApartmentStatusModal> {
             children: [
               Text(
                 'Cập nhật trạng thái — Căn ${d.apartmentNumber}',
-                style:
-                    const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               const SizedBox(height: 6),
               Text(
-                'Hiện tại: Bán = ${d.saleStatus} · Bàn giao = ${d.handoverStatus}',
+                'Hiện tại: ${formatSaleStatus(d.saleStatus)} · ${formatHandoverStatus(d.handoverStatus)}',
                 style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
               ),
               const SizedBox(height: 14),
@@ -754,8 +774,8 @@ class _ApartmentStatusModalState extends State<_ApartmentStatusModal> {
                     isDense: true,
                   ),
                   items: const [
-                    DropdownMenuItem(value: 'UNSOLD', child: Text('UNSOLD')),
-                    DropdownMenuItem(value: 'SOLD', child: Text('SOLD')),
+                    DropdownMenuItem(value: 'UNSOLD', child: Text('Chưa bán')),
+                    DropdownMenuItem(value: 'SOLD', child: Text('Đã bán')),
                   ],
                   onChanged: (v) {
                     if (v != null) setState(() => _saleStatus = v);
@@ -773,11 +793,11 @@ class _ApartmentStatusModalState extends State<_ApartmentStatusModal> {
                   items: const [
                     DropdownMenuItem(
                       value: 'NOT_HANDED_OVER',
-                      child: Text('NOT_HANDED_OVER'),
+                      child: Text('Chưa bàn giao'),
                     ),
                     DropdownMenuItem(
                       value: 'HANDED_OVER',
-                      child: Text('HANDED_OVER'),
+                      child: Text('Đã bàn giao'),
                     ),
                   ],
                   onChanged: (v) {
@@ -795,8 +815,10 @@ class _ApartmentStatusModalState extends State<_ApartmentStatusModal> {
                   ),
                   child: Text(
                     _error!,
-                    style:
-                        const TextStyle(color: Color(0xFFB91C1C), fontSize: 12),
+                    style: const TextStyle(
+                      color: Color(0xFFB91C1C),
+                      fontSize: 12,
+                    ),
                   ),
                 ),
               ],
@@ -817,8 +839,9 @@ class _ApartmentStatusModalState extends State<_ApartmentStatusModal> {
                       style: FilledButton.styleFrom(
                         backgroundColor: const Color(0xFF263852),
                       ),
-                      child:
-                          Text(_submitting ? 'Đang lưu...' : 'Lưu trạng thái'),
+                      child: Text(
+                        _submitting ? 'Đang lưu...' : 'Lưu trạng thái',
+                      ),
                     ),
                 ],
               ),

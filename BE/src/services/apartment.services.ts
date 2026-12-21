@@ -92,18 +92,25 @@ export async function getApartmentDetail(user: UserProfile, rawId: unknown) {
             apartmentId,
             new Date(),
         );
+        if (!current) {
+            return { kind: "ok", data: { ...data, currentOwnership: null } } as const;
+        }
+
+        const owner = current.user_account_ownership_assignment_homeowner_account_idTouser_account;
 
         return {
             kind: "ok",
             data: {
                 ...data,
-                currentOwnership: current
-                    ? {
-                          assignmentId: current.assignment_id.toString(),
-                          homeownerAccountId:
-                              current.homeowner_account_id.toString(),
-                      }
-                    : null,
+                currentOwnership: {
+                    assignmentId: current.assignment_id.toString(),
+                    homeownerAccountId: current.homeowner_account_id.toString(),
+                    displayName: owner.display_name,
+                    username: owner.username,
+                    email: owner.email,
+                    phoneNumber: owner.phone_number,
+                    status: owner.status,
+                },
             },
         } as const;
     }

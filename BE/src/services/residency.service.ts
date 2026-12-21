@@ -1,6 +1,7 @@
 import {
     createResidency,
     endResidency,
+    listAvailableResidents,
     listResidencies,
     updateResident,
 } from "../repositories/residency.repository.ts";
@@ -58,6 +59,18 @@ export async function getApartmentResidencies(user: UserProfile, rawApartmentId:
     return { kind: "ok", data } as const;
 }
 
+export async function getAvailableResidents(user: UserProfile, rawApartmentId: unknown, rawName: unknown) {
+    if (user.role !== "ADMIN") return { kind: "forbidden" } as const;
+
+    const apartmentId = parseId(rawApartmentId);
+    const name = rawName === undefined || rawName === "" ? "" : readText(rawName, 150);
+    if (apartmentId === null || name === null) return { kind: "invalid-input" } as const;
+
+    const result = await listAvailableResidents(apartmentId, businessDate(), name);
+    if (result.kind !== "ok") return result;
+    return { kind: "ok", data: result.rows.map(residentData) } as const;
+}
+
 function readMoveInResident(input: Record<string, unknown>) {
     const hasResidentId = Object.hasOwn(input, "residentId");
     const hasResident = Object.hasOwn(input, "resident");
@@ -113,7 +126,7 @@ export async function editResidentProfile(
     const residentId = parseId(rawResidentId);
     const input = asObject(body);
     if (apartmentId === null || residentId === null || !input ||
-        !onlyFields(input, "fullName", "phoneNumber") || Object.keys(input).length === 0) {
+        !onlyFields(input, "fullName", "phoneNumber", "residencyType") || Object.keys(input).length === 0) {
         return { kind: "invalid-input" } as const;
     }
 
@@ -129,7 +142,10 @@ export async function editResidentProfile(
         edits.phone_number = phoneNumber;
     }
 
-    const result = await updateResident(apartmentId, residentId, scope, edits);
+    const residencyType = Object.hasOwn(input, "residencyType") ? readText(input.residencyType, 50) : undefined;
+    if (residencyType === null) return { kind: "invalid-input" } as const;
+
+    const result = await updateResident(apartmentId, residentId, scope, edits, residencyType);
     if (result.kind !== "ok") return result;
     return { kind: "ok", data: residentData(result.row) } as const;
 }

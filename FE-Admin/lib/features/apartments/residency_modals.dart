@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../../core/api_client.dart';
 import 'apartment_models.dart';
 
@@ -34,33 +35,141 @@ class CreateResidencyModal extends StatefulWidget {
 class _CreateResidencyModalState extends State<CreateResidencyModal> {
   final _formKey = GlobalKey<FormState>();
   bool _useExistingResident = false;
-  final _residentIdCtrl = TextEditingController();
+  final _searchCtrl = TextEditingController();
   final _fullNameCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   final _moveInDateCtrl = TextEditingController(text: _todayIsoDate());
   String _residencyType = 'PERMANENT';
 
   bool _saving = false;
+  bool _searching = false;
+  List<Resident> _availableResidents = const [];
+  Resident? _selectedResident;
+  String? _searchError;
   String? _error;
-
-  static const _residencyTypes = [
-    'PERMANENT',
-    'TEMPORARY',
-    'TENANT',
-    'OWNER_RESIDENT',
-  ];
 
   @override
   void dispose() {
-    _residentIdCtrl.dispose();
+    _searchCtrl.dispose();
     _fullNameCtrl.dispose();
     _phoneCtrl.dispose();
     _moveInDateCtrl.dispose();
     super.dispose();
   }
 
+  Future<void> _searchResidents() async {
+    if (_searching || _saving) return;
+    setState(() {
+      _searching = true;
+      _searchError = null;
+    });
+    final query = Uri(queryParameters: {'q': _searchCtrl.text.trim()}).query;
+    try {
+      final response = await widget.apiClient.get(
+        '/apartments/${widget.apartmentId}/available-residents?$query',
+      );
+      final data = response['data'] as List<dynamic>;
+      if (!mounted) return;
+      setState(() {
+        _availableResidents = data
+            .map((item) => Resident.fromJson(item as Map<String, dynamic>))
+            .toList();
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _availableResidents = const [];
+          _searchError = 'Không thể tải danh sách cư dân. Vui lòng thử lại.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _searching = false);
+    }
+  }
+
+  Widget _buildResidentSelector() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _searchCtrl,
+                enabled: !_saving && !_searching,
+                onSubmitted: (_) => _searchResidents(),
+                decoration: const InputDecoration(
+                  labelText: 'Tìm theo họ và tên',
+                  prefixIcon: Icon(Icons.search),
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton(
+              onPressed: _searching || _saving ? null : _searchResidents,
+              child: const Text('Tìm'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'Cư dân hiện không cư trú tại chung cư',
+          style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+        ),
+        const SizedBox(height: 4),
+        if (_searching)
+          const Center(child: CircularProgressIndicator())
+        else if (_searchError != null)
+          Text(_searchError!, style: const TextStyle(color: Color(0xFFB91C1C)))
+        else if (_availableResidents.isEmpty)
+          const Text('Không tìm thấy cư dân phù hợp.')
+        else
+          SizedBox(
+            height: 160,
+            child: ListView.builder(
+              itemCount: _availableResidents.length,
+              itemBuilder: (context, index) {
+                final resident = _availableResidents[index];
+                final selected = _selectedResident?.id == resident.id;
+                return ListTile(
+                  dense: true,
+                  selected: selected,
+                  title: Text(resident.fullName),
+                  subtitle: Text(
+                    resident.phoneNumber ?? 'Chưa có số điện thoại',
+                  ),
+                  trailing: Icon(
+                    selected
+                        ? Icons.check_circle
+                        : Icons.radio_button_unchecked,
+                  ),
+                  onTap: _saving
+                      ? null
+                      : () => setState(() {
+                          _selectedResident = resident;
+                          _error = null;
+                        }),
+                );
+              },
+            ),
+          ),
+        if (_selectedResident != null)
+          Text(
+            'Đã chọn: ${_selectedResident!.fullName}'
+            '${_selectedResident!.phoneNumber == null ? '' : ' · ${_selectedResident!.phoneNumber}'}',
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+      ],
+    );
+  }
+
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    if (_useExistingResident && _selectedResident == null) {
+      setState(() => _error = 'Vui lòng chọn cư dân từ danh sách.');
+      return;
+    }
     setState(() {
       _saving = true;
       _error = null;
@@ -71,7 +180,7 @@ class _CreateResidencyModalState extends State<CreateResidencyModal> {
       'residencyType': _residencyType,
     };
     if (_useExistingResident) {
-      body['residentId'] = _residentIdCtrl.text.trim();
+      body['residentId'] = _selectedResident!.id;
     } else {
       final phone = _phoneCtrl.text.trim();
       body['resident'] = <String, dynamic>{
@@ -102,13 +211,13 @@ class _CreateResidencyModalState extends State<CreateResidencyModal> {
   String _mapError(ApiException e) {
     switch (e.code) {
       case 'RESIDENT_NOT_FOUND':
-        return 'Không tìm thấy hồ sơ cư dân với ID này.';
+        return 'Không tìm thấy hồ sơ cư dân đã chọn. Vui lòng tìm lại.';
       case 'RESIDENCY_PERIOD_CONFLICT':
-        return 'Xung đột thời gian cư trú với một lượt ở khác của cư dân này.';
+        return 'Cư dân đã có lượt cư trú trùng với thời gian vào ở đã chọn.';
       case 'INVALID_INPUT':
-        return 'Dữ liệu chưa hợp lệ (ngày vào ở dạng YYYY-MM-DD và không sau hôm nay).';
+        return 'Vui lòng kiểm tra thông tin và ngày vào ở. Ngày vào ở không được sau hôm nay.';
       default:
-        return e.message;
+        return 'Không thể ghi nhận vào ở. Vui lòng thử lại.';
     }
   }
 
@@ -143,12 +252,18 @@ class _CreateResidencyModalState extends State<CreateResidencyModal> {
                 SegmentedButton<bool>(
                   segments: const [
                     ButtonSegment(value: false, label: Text('Cư dân mới')),
-                    ButtonSegment(value: true, label: Text('Đã có ID hồ sơ')),
+                    ButtonSegment(value: true, label: Text('Đã có hồ sơ')),
                   ],
                   selected: {_useExistingResident},
                   onSelectionChanged: _saving
                       ? null
-                      : (v) => setState(() => _useExistingResident = v.first),
+                      : (v) {
+                          setState(() {
+                            _useExistingResident = v.first;
+                            _error = null;
+                          });
+                          if (_useExistingResident) _searchResidents();
+                        },
                 ),
                 const SizedBox(height: 16),
 
@@ -164,21 +279,7 @@ class _CreateResidencyModalState extends State<CreateResidencyModal> {
                 ],
 
                 if (_useExistingResident)
-                  TextFormField(
-                    controller: _residentIdCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'ID Hồ sơ cư dân (residentId) *',
-                      hintText: 'VD: 18',
-                      border: OutlineInputBorder(),
-                    ),
-                    validator: (v) {
-                      final val = v?.trim() ?? '';
-                      if (!RegExp(r'^[1-9][0-9]{0,18}$').hasMatch(val)) {
-                        return 'Nhập ID cư dân hợp lệ.';
-                      }
-                      return null;
-                    },
-                  )
+                  _buildResidentSelector()
                 else ...[
                   TextFormField(
                     controller: _fullNameCtrl,
@@ -217,12 +318,13 @@ class _CreateResidencyModalState extends State<CreateResidencyModal> {
                       child: TextFormField(
                         controller: _moveInDateCtrl,
                         decoration: const InputDecoration(
-                          labelText: 'Ngày vào ở (YYYY-MM-DD) *',
+                          labelText: 'Ngày vào ở *',
+                          hintText: 'Ví dụ: 2026-01-15',
                           border: OutlineInputBorder(),
                         ),
                         validator: (v) => _isValidIsoDate(v?.trim() ?? '')
                             ? null
-                            : 'Nhập đúng dạng YYYY-MM-DD.',
+                            : 'Nhập ngày theo thứ tự năm-tháng-ngày.',
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -234,9 +336,12 @@ class _CreateResidencyModalState extends State<CreateResidencyModal> {
                           labelText: 'Loại cư trú *',
                           border: OutlineInputBorder(),
                         ),
-                        items: _residencyTypes
+                        items: residencyTypes
                             .map(
-                              (t) => DropdownMenuItem(value: t, child: Text(t)),
+                              (t) => DropdownMenuItem(
+                                value: t,
+                                child: Text(formatResidencyType(t)),
+                              ),
                             )
                             .toList(),
                         onChanged: (v) {
@@ -279,13 +384,13 @@ class _CreateResidencyModalState extends State<CreateResidencyModal> {
 class EditResidentModal extends StatefulWidget {
   final ApiClient apiClient;
   final String apartmentId;
-  final Resident resident;
+  final ResidencyItem residency;
 
   const EditResidentModal({
     super.key,
     required this.apiClient,
     required this.apartmentId,
-    required this.resident,
+    required this.residency,
   });
 
   @override
@@ -296,14 +401,17 @@ class _EditResidentModalState extends State<EditResidentModal> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameCtrl;
   late final TextEditingController _phoneCtrl;
+  late String _residencyType;
   bool _saving = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
-    _nameCtrl = TextEditingController(text: widget.resident.fullName);
-    _phoneCtrl = TextEditingController(text: widget.resident.phoneNumber ?? '');
+    final resident = widget.residency.resident!;
+    _nameCtrl = TextEditingController(text: resident.fullName);
+    _phoneCtrl = TextEditingController(text: resident.phoneNumber ?? '');
+    _residencyType = widget.residency.residencyType;
   }
 
   @override
@@ -323,16 +431,24 @@ class _EditResidentModalState extends State<EditResidentModal> {
     final trimmedPhone = _phoneCtrl.text.trim();
     try {
       await widget.apiClient.patch(
-        '/apartments/${widget.apartmentId}/residents/${widget.resident.id}',
+        '/apartments/${widget.apartmentId}/residents/${widget.residency.resident!.id}',
         body: {
           'fullName': _nameCtrl.text.trim(),
           'phoneNumber': trimmedPhone.isEmpty ? null : trimmedPhone,
+          if (_residencyType != widget.residency.residencyType)
+            'residencyType': _residencyType,
         },
       );
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) {
+        setState(
+          () => _error = e.statusCode == 404
+              ? 'Cư dân không còn cư trú tại căn hộ này.'
+              : 'Không thể lưu thay đổi. Vui lòng kiểm tra thông tin.',
+        );
+      }
     } catch (_) {
       if (mounted) setState(() => _error = 'Không thể lưu thay đổi.');
     } finally {
@@ -395,6 +511,30 @@ class _EditResidentModalState extends State<EditResidentModal> {
                     helperText: 'Xóa trắng ô này nếu muốn xóa số điện thoại.',
                     border: OutlineInputBorder(),
                   ),
+                ),
+                const SizedBox(height: 14),
+                DropdownButtonFormField<String>(
+                  initialValue: _residencyType,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Loại cư trú',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: {...residencyTypes, widget.residency.residencyType}
+                      .map(
+                        (t) => DropdownMenuItem(
+                          value: t,
+                          child: Text(formatResidencyType(t)),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: _saving
+                      ? null
+                      : (value) {
+                          if (value != null) {
+                            setState(() => _residencyType = value);
+                          }
+                        },
                 ),
                 const SizedBox(height: 18),
                 Row(
@@ -475,7 +615,7 @@ class _MoveOutModalState extends State<MoveOutModal> {
           } else if (e.code == 'RESIDENCY_PERIOD_CONFLICT') {
             _error = 'Ngày ra ở xung đột với khoảng ngày cư trú khác.';
           } else {
-            _error = e.message;
+            _error = 'Không thể ghi nhận ra ở. Vui lòng kiểm tra ngày đã nhập.';
           }
         });
       }
@@ -515,7 +655,10 @@ class _MoveOutModalState extends State<MoveOutModal> {
                 const SizedBox(height: 6),
                 Text(
                   'Ngày vào ở hiện tại: ${widget.residency.moveInDate}. Lượt cư trú sẽ được chuyển vào lịch sử.',
-                  style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Color(0xFF64748B),
+                  ),
                 ),
                 const SizedBox(height: 16),
                 if (_error != null) ...[
@@ -531,17 +674,21 @@ class _MoveOutModalState extends State<MoveOutModal> {
                 TextFormField(
                   controller: _moveOutDateCtrl,
                   decoration: const InputDecoration(
-                    labelText: 'Ngày ra ở (YYYY-MM-DD) *',
-                    helperText: 'Phải sau ngày vào ở và không sau ngày hôm nay.',
+                    labelText: 'Ngày ra ở *',
+                    hintText: 'Ví dụ: 2026-01-15',
+                    helperText:
+                        'Phải sau ngày vào ở và không sau ngày hôm nay.',
                     border: OutlineInputBorder(),
                   ),
                   validator: (v) {
                     final val = v?.trim() ?? '';
                     if (!_isValidIsoDate(val)) {
-                      return 'Nhập đúng dạng YYYY-MM-DD.';
+                      return 'Nhập ngày theo thứ tự năm-tháng-ngày.';
                     }
                     final outDate = DateTime.parse(val);
-                    final inDate = DateTime.tryParse(widget.residency.moveInDate);
+                    final inDate = DateTime.tryParse(
+                      widget.residency.moveInDate,
+                    );
                     if (inDate != null && !outDate.isAfter(inDate)) {
                       return 'Ngày ra ở phải sau ngày vào ở (${widget.residency.moveInDate}).';
                     }

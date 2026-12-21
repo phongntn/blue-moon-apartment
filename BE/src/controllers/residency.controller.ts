@@ -3,13 +3,14 @@ import { sendError } from "../middleware/error-handler.ts";
 import type { AuthenticatedHandler } from "../middleware/require-auth.ts";
 import {
     editResidentProfile,
+    getAvailableResidents,
     getApartmentResidencies,
     recordMoveIn,
     recordMoveOut,
 } from "../services/residency.service.ts";
 
 type ResidencyResult = Awaited<ReturnType<
-    typeof editResidentProfile | typeof getApartmentResidencies | typeof recordMoveIn | typeof recordMoveOut
+    typeof editResidentProfile | typeof getAvailableResidents | typeof getApartmentResidencies | typeof recordMoveIn | typeof recordMoveOut
 >>;
 
 function sendResult(response: Response, result: ResidencyResult) {
@@ -39,6 +40,11 @@ function sendResult(response: Response, result: ResidencyResult) {
 
 export const listResidenciesController: AuthenticatedHandler = async (request, response) => {
     const result = await getApartmentResidencies(response.locals.user, request.params.apartmentId, request.query.scope);
+    sendResult(response, result);
+};
+
+export const listAvailableResidentsController: AuthenticatedHandler = async (request, response) => {
+    const result = await getAvailableResidents(response.locals.user, request.params.apartmentId, request.query.q);
     sendResult(response, result);
 };
 

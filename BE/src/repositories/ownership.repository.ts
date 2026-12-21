@@ -101,6 +101,15 @@ export function findCurrentOwnershipForApartment(
             assignment_id: true,
             homeowner_account_id: true,
             effective_from: true,
+            user_account_ownership_assignment_homeowner_account_idTouser_account: {
+                select: {
+                    display_name: true,
+                    username: true,
+                    email: true,
+                    phone_number: true,
+                    status: true,
+                },
+            },
         },
     });
 }

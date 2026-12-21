@@ -24,19 +24,65 @@ class ApartmentSummary {
 class CurrentOwnership {
   final String assignmentId;
   final String homeownerAccountId;
+  final String? displayName;
+  final String? username;
+  final String? email;
+  final String? phoneNumber;
+  final String? status;
 
   CurrentOwnership({
     required this.assignmentId,
     required this.homeownerAccountId,
+    this.displayName,
+    this.username,
+    this.email,
+    this.phoneNumber,
+    this.status,
   });
 
   factory CurrentOwnership.fromJson(Map<String, dynamic> json) {
     return CurrentOwnership(
       assignmentId: json['assignmentId'].toString(),
       homeownerAccountId: json['homeownerAccountId'].toString(),
+      displayName: json['displayName'] as String?,
+      username: json['username'] as String?,
+      email: json['email'] as String?,
+      phoneNumber: json['phoneNumber'] as String?,
+      status: json['status'] as String?,
     );
   }
 }
+
+String formatSaleStatus(String? status) => switch (status) {
+  'SOLD' => 'Đã bán',
+  'UNSOLD' => 'Chưa bán',
+  _ => 'Chưa xác định',
+};
+
+String formatHandoverStatus(String? status) => switch (status) {
+  'HANDED_OVER' => 'Đã bàn giao',
+  'NOT_HANDED_OVER' => 'Chưa bàn giao',
+  _ => 'Chưa xác định',
+};
+
+String formatAccountStatus(String? status) => switch (status) {
+  'ACTIVE' => 'Đang hoạt động',
+  'LOCKED' => 'Đã khóa',
+  'INACTIVE' => 'Ngừng hoạt động',
+  _ => 'Chưa xác định',
+};
+
+const residencyTypes = ['PERMANENT', 'TEMPORARY', 'TENANT', 'OWNER_RESIDENT'];
+
+String formatResidencyType(String type) => switch (type) {
+  'PERMANENT' => 'Thường trú',
+  'TEMPORARY' => 'Tạm trú',
+  'TENANT' => 'Khách thuê',
+  'OWNER_RESIDENT' => 'Chủ nhà',
+  'OWNER' => 'Chủ hộ',
+  'FAMILY_MEMBER' => 'Thành viên gia đình',
+  _ => 'Loại khác',
+};
 
 class ApartmentDetail extends ApartmentSummary {
   final int? bedroomCount;
@@ -65,8 +111,9 @@ class ApartmentDetail extends ApartmentSummary {
       bedroomCount: (json['bedroomCount'] as num?)?.toInt(),
       saleStatus: json['saleStatus'] as String,
       handoverStatus: json['handoverStatus'] as String,
-      currentOwnership:
-          ownerJson == null ? null : CurrentOwnership.fromJson(ownerJson),
+      currentOwnership: ownerJson == null
+          ? null
+          : CurrentOwnership.fromJson(ownerJson),
     );
   }
 }
@@ -129,6 +176,21 @@ class ApartmentStatusHistoryEntry {
   final String? previousStatus;
   final String newStatus;
   final String changedAt;
+
+  String get changeTypeLabel => switch (changeType) {
+    'SALE_STATUS' => 'Mua bán',
+    'HANDOVER_STATUS' => 'Bàn giao',
+    _ => 'Trạng thái căn hộ',
+  };
+
+  String statusLabel(String? status) {
+    if (status == null) return 'Chưa xác định';
+    return switch (changeType) {
+      'SALE_STATUS' => formatSaleStatus(status),
+      'HANDOVER_STATUS' => formatHandoverStatus(status),
+      _ => 'Chưa xác định',
+    };
+  }
 
   ApartmentStatusHistoryEntry({
     required this.id,
